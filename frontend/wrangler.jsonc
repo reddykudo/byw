@@ -1,8 +1,17 @@
 {
   "name": "byw",
+  "main": "worker.js",
   "compatibility_date": "2026-12-10",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api", "/api/*", "/internal", "/internal/*", "/actuator", "/actuator/*"],
     "not_found_handling": "single-page-application"
-  }
+  },
+  "vpc_services": [
+    {
+      "binding": "CONTRIBUTOR",
+      "service_id": "01a282dc-fcf9-74a0-8f23-66c49e1b74d3"
+    }
+  ]
 }
