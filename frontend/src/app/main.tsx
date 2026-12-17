@@ -21,7 +21,8 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   try { response = await fetch(path, { ...init, credentials: "same-origin", headers: { Accept: "application/json", ...init.headers } }); }
   catch { throw new ApiFailure("Could not reach the service. Check your connection and try again.", 0); }
   const body = await response.json().catch(() => null) as Envelope<T> | null;
-  if (!response.ok || !body?.success) throw new ApiFailure(body?.message || "The request failed. Please try again.", response.status);
+  if (!body || response.status >= 500) throw new ApiFailure("The service is temporarily unavailable. Please try again.", response.status);
+  if (!response.ok || !body.success) throw new ApiFailure(body?.message || "The request failed. Please try again.", response.status);
   return body.data;
 }
 
@@ -54,18 +55,23 @@ function ContributorApp({ route, setRoute }: { route: string; setRoute: (path: s
 
   const navigate = useCallback((path: string) => { history.pushState({}, "", path); setRoute(path); setError(""); setNotice(""); }, [setRoute]);
   useEffect(() => { setError(""); }, [route]);
-  const checkSession = useCallback(() => {
+  const [sessionAttempt, setSessionAttempt] = useState(0);
+  function checkSession() {
     setSessionUnavailable(false);
-    api<Session>("/api/v1/contributors/session").then((session) => { setAuthenticated(session.authenticated); setSessionUnavailable(false); })
-      .catch((failure: unknown) => { setSessionUnavailable(true); setError(failure instanceof Error ? failure.message : "Could not verify your session."); });
-  }, []);
+    setError("");
+    setSessionAttempt(attempt => attempt + 1);
+  }
   useEffect(() => {
     let current = true;
-    api<Session>("/api/v1/contributors/session").then((session) => { if (current) setAuthenticated(session.authenticated); })
-      .catch((failure: unknown) => { if (current) { setSessionUnavailable(true); setError(failure instanceof Error ? failure.message : "Could not verify your session."); } });
-    getCsrf().then((token) => { if (current) setCsrf(token); }).catch(() => undefined);
+    api<Session>("/api/v1/contributors/session", { signal: AbortSignal.timeout(12000) })
+      .then(session => {
+        if (!current) return;
+        if (typeof session?.authenticated !== "boolean") throw new Error("Invalid session response");
+        setAuthenticated(session.authenticated);
+      })
+      .catch(() => { if (current) setSessionUnavailable(true); });
     return () => { current = false; };
-  }, []);
+  }, [sessionAttempt]);
 
   const handleFeatureError = useCallback((failure: unknown) => {
     if (failure instanceof ApiFailure && failure.status === 403 && route !== "/contributor/password") {
@@ -80,8 +86,12 @@ function ContributorApp({ route, setRoute }: { route: string; setRoute: (path: s
     try {
       const currentCsrf = csrf ?? await getCsrf(); setCsrf(currentCsrf);
       await api<Session>("/api/v1/contributors/login", { method: "POST", headers: { "Content-Type": "application/json", [currentCsrf.headerName]: currentCsrf.token }, body: JSON.stringify({ email, password }) });
-      setAuthenticated(true); setCsrf(await getCsrf()); navigate("/contributor/dashboard");
-    } catch (failure) { setError(failure instanceof Error ? failure.message : "Sign in failed."); }
+      setSessionUnavailable(false);
+      setCsrf(null);
+      setAuthenticated(true);
+      navigate("/contributor/dashboard");
+      setCsrf(await getCsrf());
+    } catch (failure) { setCsrf(null); setError(failure instanceof Error ? failure.message : "Sign in failed."); }
     finally { setBusy(false); }
   }
   async function logout() {
@@ -98,8 +108,8 @@ function ContributorApp({ route, setRoute }: { route: string; setRoute: (path: s
     if (authenticated === false && !isLogin) navigate("/contributor/login");
     if (authenticated === true && isLogin) navigate("/contributor/dashboard");
   }, [authenticated, isLogin, navigate]);
-  if (authenticated === null && sessionUnavailable) return <main className="loading-screen"><h2>Can’t check your session</h2><p>The service may be temporarily unavailable. Your sign-in state is unchanged.</p><button className="button button-secondary" onClick={checkSession}>Try again</button></main>;
-  if (authenticated === null) return <main className="loading-screen"><span className="spinner"/><p>Checking your session…</p></main>;
+  if (!isLogin && authenticated === null && sessionUnavailable) return <main className="loading-screen"><h2>Can’t check your session</h2><p>The service may be temporarily unavailable. Your sign-in state is unchanged.</p><button className="button button-secondary" onClick={checkSession}>Try again</button></main>;
+  if (!isLogin && authenticated === null) return <main className="loading-screen"><span className="spinner"/><p>Checking your session…</p></main>;
   if ((authenticated === false && !isLogin) || (authenticated === true && isLogin)) return <main className="loading-screen"><span className="spinner"/><p>Opening your contributor space…</p></main>;
 
   const title = route.includes("transactions/") ? "Transaction details" : route.includes("transactions") ? "Transactions" : route.includes("profile") ? "Your profile" : route.includes("password") ? "Password" : "Dashboard";
@@ -116,9 +126,14 @@ function ContributorApp({ route, setRoute }: { route: string; setRoute: (path: s
     <main className="main-area">
       {authenticated && <header className="topbar"><div className="mobile-brand">byw<span>.</span></div><div className="topbar-title">Contributor portal <span>/</span> {title}</div><div className="account-chip"><span className="account-avatar">C</span><span>Contributor</span></div></header>}
       <div className={authenticated ? "page-content" : "login-wrap"}>
-        {error && <div className="alert alert-error" role="alert"><span>!</span>{error}<button aria-label="Dismiss message" onClick={() => setError("")}>×</button></div>}
+        {authenticated && error && <div className="alert alert-error" role="alert"><span>!</span>{error}<button aria-label="Dismiss message" onClick={() => setError("")}>×</button></div>}
         {notice && <div className="alert alert-success" role="status">✓ {notice}<button aria-label="Dismiss message" onClick={() => setNotice("")}>×</button></div>}
-        {!authenticated ? <LoginPage onLogin={login} busy={busy}/> : route === "/contributor/dashboard" ? <DashboardPage onNavigate={navigate} onError={handleFeatureError}/> : route === "/contributor/transactions" ? <TransactionsPage onNavigate={navigate} onError={handleFeatureError}/> : route.startsWith("/contributor/transactions/") ? <TransactionDetailPage orderId={route.split("/").at(-1) ?? ""} onNavigate={navigate} onError={handleFeatureError}/> : route === "/contributor/profile" ? <ProfilePage csrf={csrf} onCsrf={setCsrf} onError={handleFeatureError} onNotice={setNotice}/> : route === "/contributor/password" ? <PasswordPage csrf={csrf} onError={setError} onNotice={setNotice} onSignedOut={() => { setAuthenticated(false); navigate("/contributor/login"); setNotice("Password changed. Sign in with your new password."); }}/> : <NotFound onNavigate={navigate}/>}
+        {!authenticated ? <LoginPage onLogin={login} busy={busy} checking={authenticated === null && !sessionUnavailable}>
+          {error ? <div className="alert alert-error" role="alert">{error}</div>
+            : sessionUnavailable && <div className="alert alert-error" role="status">
+              Sign-in service unavailable. <button type="button" onClick={checkSession} disabled={busy}>Retry</button>
+            </div>}
+        </LoginPage> : route === "/contributor/dashboard" ? <DashboardPage onNavigate={navigate} onError={handleFeatureError}/> : route === "/contributor/transactions" ? <TransactionsPage onNavigate={navigate} onError={handleFeatureError}/> : route.startsWith("/contributor/transactions/") ? <TransactionDetailPage orderId={route.split("/").at(-1) ?? ""} onNavigate={navigate} onError={handleFeatureError}/> : route === "/contributor/profile" ? <ProfilePage csrf={csrf} onCsrf={setCsrf} onError={handleFeatureError} onNotice={setNotice}/> : route === "/contributor/password" ? <PasswordPage csrf={csrf} onError={setError} onNotice={setNotice} onSignedOut={() => { setAuthenticated(false); navigate("/contributor/login"); setNotice("Password changed. Sign in with your new password."); }}/> : <NotFound onNavigate={navigate}/>}
       </div>
     </main>
   </div>;
@@ -128,13 +143,14 @@ function NavItem({ path, active, onNavigate, icon, children }: { path: string; a
   return <a className={`nav-item ${active ? "active" : ""}`} href={path} onClick={(event) => { event.preventDefault(); onNavigate(path); }}><span className="nav-icon">{icon}</span>{children}{active && <span className="nav-indicator"/>}</a>;
 }
 
-function LoginPage({ onLogin, busy }: { onLogin: (email: string, password: string) => void; busy: boolean }) {
+function LoginPage({ onLogin, busy, checking, children }: { checking: boolean; children: ReactNode; onLogin: (email: string, password: string) => void; busy: boolean }) {
   const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
   return <section className="login-card"><div className="login-brand">byw<span>.</span></div><div className="eyebrow">CONTRIBUTOR PORTAL</div><h1>Welcome back.</h1><p className="muted">Sign in to manage your profile and view your appreciation.</p>
-    <form onSubmit={(event) => { event.preventDefault(); onLogin(email, password); }}>
+    {children}
+    <form onSubmit={(event) => { event.preventDefault(); if (!busy && !checking) onLogin(email, password); }}>
       <label>Email address<input type="email" autoComplete="username" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com"/></label>
       <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password"/></label>
-      <button className="button button-primary button-wide" disabled={busy}>{busy ? "Signing in…" : "Sign in"}<span>→</span></button>
+      <button className="button button-primary button-wide" disabled={busy || checking}>{checking ? "Checking session…" : busy ? "Signing in…" : "Sign in"}<span>→</span></button>
     </form><p className="login-foot">Access is provided by your platform operator.</p>
   </section>;
 }

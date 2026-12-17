@@ -24,16 +24,17 @@ function ProfilePage({ username }: { username: string }) {
     return () => { document.title = "Appreciation Platform"; };
   }, [person]);
   if (profile.result.status === "missing") return <Missing/>;
-  if (profile.result.status === "error" || (person && person.username !== username)) {
-    return <main className="public-state"><h1>Couldn’t load this profile</h1>
-      <button onClick={profile.retry}>Try again</button></main>;
-  }
+  const unavailable = profile.result.status === "error" || (person && person.username !== username);
 
   return <main className="public-layout">
-    {person ? <Identity profile={person}/> : <section className="public-card public-state" role="status">Loading profile…</section>}
+    {unavailable ? <section className="public-card public-state" role="alert">
+      <h1>Couldn’t load this profile</h1>
+      <button onClick={profile.retry}>Try again</button>
+    </section> : person ? <Identity profile={person}/> : <section className="public-card public-state" role="status">Loading profile…</section>}
     <section className="public-card public-gift">
       <h2>Show your appreciation</h2>
-      {catalogue.result.status === "loading" ? <p role="status">Loading items…</p>
+      {unavailable ? <p>Appreciations are unavailable until the profile loads.</p>
+        : catalogue.result.status === "loading" ? <p role="status">Loading items…</p>
         : catalogue.result.status !== "ready" || catalogue.result.data.currency !== "INR" || !Array.isArray(catalogue.result.data.items)
           ? <div role="alert"><p>We couldn’t load the items.</p><button onClick={catalogue.retry}>Try again</button></div>
           : !catalogue.result.data.items.length ? <p>No items are available right now.</p>
