@@ -11,7 +11,8 @@ test("SPA navigation uses the static assets binding", async () => {
 });
 
 test("private and unbound routes cannot reach either binding", async () => {
-  for (const path of ["/internal/v1/contributors/eligibility", "/actuator/health", "/api/v1/orders",
+  for (const path of ["/internal/v1/contributors/eligibility", "/actuator/health", "/api/v1/orders/admin",
+    "/internal/v1/orders/payment-events", "/api/v1/orders/123/retry",
     "/api/v1/contributors/me%2f..%2finternal", "/api/v1/contributors/admin"]) {
     assert.equal((await call(path, {})).status, 404);
   }
@@ -52,4 +53,48 @@ test("public profile omits session and rejects HTML fallback", async () => {
   assert.equal(sent.headers.get("Cookie"), null);
   assert.equal(response.status, 502);
   assert.equal((await response.json()).success, false);
+});
+
+const orderId = "550e8400-e29b-41d4-a716-446655440002";
+for (const [method, path, needsKey] of [
+  ["GET", "/api/v1/appreciation-items", false],
+  ["POST", "/api/v1/orders/price-preview", false],
+  ["POST", "/api/v1/orders", true],
+  ["GET", "/api/v1/orders/" + orderId, false],
+  ["POST", "/api/v1/orders/" + orderId + "/retry", true],
+]) {
+  test(method + " " + path + " uses only the Order binding", async () => {
+    const key = crypto.randomUUID();
+    let sent;
+    const env = { ORDER: { fetch(request) {
+      sent = request;
+      return Response.json({ success: true }, { headers: { "Set-Cookie": "SESSION=unexpected" } });
+    } } };
+    const body = method === "POST" && !path.endsWith("/retry") ? '{"test":true}' : undefined;
+    const response = await worker.fetch(new Request("https://ayw.arsr.shop" + path, {
+      method, body, headers: {
+        Origin: "https://ayw.arsr.shop", "Content-Type": "application/json", "Idempotency-Key": key,
+        Cookie: "SESSION=secret", "X-CSRF-TOKEN": "secret", "X-Internal-API-Key": "secret",
+        Authorization: "secret", "X-Forwarded-For": "spoofed",
+      },
+    }), env);
+    assert.equal(response.status, 200);
+    assert.equal(sent.url, "http://127.0.0.1:8082" + path);
+    assert.equal(sent.method, method);
+    assert.equal(await sent.text(), body ?? "");
+    assert.equal(sent.headers.get("Idempotency-Key"), needsKey ? key : null);
+    for (const name of ["Cookie", "Authorization", "X-Internal-API-Key", "X-CSRF-TOKEN", "X-Forwarded-For"]) {
+      assert.equal(sent.headers.has(name), false);
+    }
+    assert.equal(response.headers.has("Set-Cookie"), false);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+  });
+}
+
+test("Order fails closed on missing binding, invalid methods and foreign origins", async () => {
+  assert.equal((await call("/api/v1/appreciation-items", {})).status, 503);
+  assert.equal((await call("/api/v1/orders", {})).status, 405);
+  assert.equal((await call("/api/v1/orders", {}, {
+    method: "POST", headers: { Origin: "https://example.org" },
+  })).status, 403);
 });

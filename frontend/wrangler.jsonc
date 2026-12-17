@@ -12,6 +12,10 @@
     {
       "binding": "CONTRIBUTOR",
       "service_id": "01a282dc-fcf9-74a0-8f23-66c49e1b74d3"
+    },
+    {
+      "binding": "ORDER",
+      "service_id": "01a2837d-8342-79e0-88ef-dbf9c305729c"
     }
   ]
 }
