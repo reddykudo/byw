@@ -1,0 +1,231 @@
+# Implementation tracker — V1 sandbox
+
+Status: sandbox work in progress; update only after evidence. Existing docs complete per user, but API amendments must be applied to migrations. Dependencies are ordered; independent tasks may run in parallel. Each task should be a small reviewable change.
+
+## M00 — Repository and contract review
+- [x] T001 Locate five original specs and API bundle; preserve originals; record conflicts and latest amendments.
+- [ ] T002 Verify JDK/Maven/Node/Docker versions; choose compatible pinned versions.
+- [ ] T003 Scaffold three independent Maven services and frontend; package by feature.
+- [ ] T004 Add gitignore, env example, local compose skeleton and CI checks.
+
+Gate: clean builds, no secrets, documented source map.
+
+## M01 — Database and shared foundations
+- [ ] T005 Bootstrap three DBs/users; test cross-DB denial.
+- [ ] T006 Contributor Flyway C01–C05/C07 + Spring Session. Revised bank-account scope tracked under T018.
+- [ ] T007 Order Flyway O01–O08 including payment_order_id, revision, event version/hash amendments.
+- [ ] T008 Payment Flyway P01–P09 including snapshots/expiry/revision and retry operation/index amendments.
+- [ ] T009 Verify constraints, audit triggers, immutable fields, indexes and Hibernate validate using Testcontainers.
+- [x] T010 Implement response envelope, strict JSON, UUID validation, correlation, exception mapping per service.
+- [ ] T011 Implement scoped internal auth, deadlines, rate limits and secret validation.
+- [x] T012 Implement AES-GCM key ring, HMAC lookup/cursor and test vectors; no PII logs.
+
+Gate: real PG migrations and common contract/security tests pass.
+
+## M02 — Contributor
+- [ ] T013 Operator fixture/onboarding and category seeds, audit.
+- [ ] T014 CAPI01 public profile.
+- [ ] T015 CAPI03/05/06 login/session/CSRF with lock and rotation.
+- [ ] T016 CAPI04/07 logout/password and session revocation.
+- [ ] T017 CAPI08/09 profile read/edit and image storage.
+- [x] T018 Revised CAPI19 sandbox eligibility and bank accounts. See [Contributor payment account amendment](md/CONTRIBUTOR_PAYMENT_ACCOUNT.md).
+
+Gate: owner isolation, authentication and profile tests pass.
+
+## M03 — Catalogue and pricing
+- [ ] T019 Seed global items and commission through audited operator workflow.
+- [ ] T020 OAPI01 catalogue.
+- [x] T021 Payment fee estimate and overflow-safe fixed point tests.
+- [ ] T022 OAPI02 price preview with validated internal client.
+
+Gate: exact paise arithmetic, no writes on preview, changed price cases tested.
+
+## M04 — Order and payment creation
+- [x] T023 Order request validation, consent encryption and snapshot calculation.
+- [ ] T024 Permanent idempotency reservation and atomic order creation.
+- [x] T025 PaymentProvider boundary and fake adapter.
+- [ ] T026 Payment aggregate creation and unique association, version-fenced claim.
+- [ ] T027 Razorpay sandbox adapter create/fetch, validate provider responses; verify docs and sandbox behaviour.
+- [ ] T028 OAPI03 orchestration, association persistence and uncertain response recovery.
+
+Gate: one aggregate per order, no network in tx, no blind provider recreation.
+
+## M05 — Verified capture and events
+- [ ] T029 Checkout verification endpoint and signature tests.
+- [ ] T030 Raw webhook verification and durable inbox.
+- [ ] T031 Worker claim/lease/version fencing and provider evidence fetch.
+- [ ] T032 Payment attempt state machine and accepted capture transaction.
+- [ ] T033 Immutable financial ledger, unexpected capture and fee adjustment handling.
+- [ ] T034 Atomic payment revision/event/outbox and durable delivery worker.
+- [x] T035 OAPI09 strict event DTOs and canonical fingerprint golden vectors.
+- [ ] T036 OAPI09 association/snapshot/revision validation and recovery outside tx.
+- [ ] T037 OAPI09 atomic state/job/audit/dedup commit, late success and rollback tests.
+
+Gate: callback/webhook races, duplicate events and capture conflicts pass; no duplicate entitlement.
+
+## M06 — Status, retry and recovery
+- [ ] T038 Payment aggregate status and exact retry operation status.
+- [ ] T039 OAPI04 read-only status/receipt and fail-closed checkout.
+- [ ] T040 Payment atomic retry authorization and processing unique index.
+- [ ] T041 OAPI05 retry orchestration and same-key recovery.
+- [ ] T042 Expiry scheduler and unresolved payment reconciliation.
+- [ ] T043 Stale idempotency/outbox/webhook recovery and operator escalation.
+
+Gate: lost responses, expiry races, no successful regression, no unsafe retry.
+
+## M07 — History and notifications
+- [ ] T044 OAPI07 cursor list and consent-first projection.
+- [ ] T045 OAPI08 own transaction detail.
+- [ ] T046 Payment batch financial summary and dashboard summary.
+- [ ] T047 CAPI16/17/18 enrichment and exact ID/owner checks.
+- [ ] T048 WhatsApp worker with fake adapter, consent, unique job, safe retry/UNKNOWN.
+
+Gate: all consent combinations, no partial enrichment, signed ledger totals and notification dedup.
+
+## M08 — Frontend
+- [ ] T049 App shell, API client, accessible shared UI.
+- [ ] T050 Public contributor page, catalogue, preview and optional consent form.
+- [ ] T051 Order create, checkout adapter and callback verification.
+- [ ] T052 Status polling, receipt, explicit retry and lost-response handling.
+- [ ] T053 Contributor login, session/CSRF and forced password change.
+- [ ] T054 Dashboard, history/detail and profile editing.
+- [ ] T055 Vitest/Playwright journeys and mobile/accessibility checks.
+
+Gate: complete browser journey against sandbox/fake provider.
+
+## M09 — Integration and release readiness
+- [ ] T056 Nginx allowlist, private network, body/rate/deadline tests.
+- [ ] T057 Metrics/logs/alerts and incident runbooks.
+- [ ] T058 Concurrency/fault injection suite and history benchmark.
+- [ ] T059 Generate OpenAPI/Postman from implemented contracts; compare API.md.
+- [ ] T060 Docker builds, CI, backup/restore drill.
+- [ ] T061 Opt-in Razorpay sandbox end-to-end test and evidence report.
+- [ ] T062 Review all acceptance gates and unresolved blockers; no live deployment.
+
+## Deferred — not sandbox implementation tasks
+Production operator identity and bank verification operations, future manual transfer process, legal/RBI/provider approval, GST/TDS/invoice and fee variance policy; mandatory refund/chargeback operations; privacy retention/withdrawal/erasure; production key rotation/TLS, operational SLOs and alert delivery. No live money until resolved.
+
+## Evidence template
+Task ID | status (pending/in progress/blocked/done) | commit or changed files | commands and actual results | blockers | next action. Progress = completed tasks / 62; deferred items excluded. Do not count design documentation as implementation.
+
+## Local evidence — 2026-12-15 (Apple Silicon, no Git metadata)
+- T001 done. Read AGENTS, README, tracker and all 15 Markdown files in md/ (docs/ absent). REQUIREMENTS (CON, APR, CAT, ORD, PAY, NOT, NFR and deferred SET) and ARCHITECTURE (ARC01–12) restored by user and read in full after initial empty files. DECISIONS D01–24 and DATABASE §§1–11 define ownership and schema. md/API/API.md defines common protocol, CONTRIBUTOR_API, ORDER_API and PAYMENT_API define endpoints, RAZORPAY_API is provisional. INTER_SERVICE_API supplies schema amendments. PAYMENT_FLOW, SECURITY, FRONTEND, TESTING and DEPLOYMENT cover operations and acceptance.
+- Use CAPI01 public fullName over C01, OAPI01 price/name/id over O01 creation-time sort, API01 X-Internal-API-Key over D08 examples and fixed 24h sessions over D07 open duration. Order owns WhatsApp per ARC06/O05/OAPI09 over D12. Duplicate association goes in safe metadata with data null. Use OAPI09 eventVersion, fingerprint and revisions over P07 draft payload.
+- Integrate INTER_SERVICE_API into empty baselines once. O03 unique write-once aggregate and monotonic revision, O07 positive version and 32-byte hash, P01 immutable price split and expiry with independent revision, P08 RETRY_PAYMENT and unique processing retry override create-only. No backfill, C06 or settlement.
+- T002 partial. java -version 21.0.13.1, mvn -v 3.10.3, psql --version 18.7. Local Boot parent and web starter 4.2.0 cached. node -v, npm -v, docker version and docker compose version unavailable. npm registry DNS failed. Recheck frontend and container pins when available.
+- T003 partial. Existing services/{contributor_service,order_service,payment_processing} mapped to Contributor, Order, Payment. Independent Boot POMs, loopback YAML, UTC Clock and application tests. mvn -o -B -Dmaven.repo.local=<temporary copy of ~/.m2/repository> -f <service>/pom.xml verify passed in each (3 tests, 0 failed/errors/skipped). Default cache lock denied. frontend/src/app with React TS Vite and .nvmrc. python3 -m json.tool passed both JSON files. npm install, lockfile and build pending.
+- T004 partial. .gitignore, .env.example, private database-only compose.yaml and .github/workflows/checks.yml. Ruby YAML parsed workflow, Compose and three service configs. Docker config and CI execution pending.
+- T005 partial. infra/init/01-databases.sql and infra/check-isolation.sh provision and check six roles across three DBs, wired to private Compose and CI. sh -n and YAML parse passed. pg_isready no response, psql local socket denied, isolated initdb failed at shmget (Operation not permitted). No PostgreSQL tests executed.
+- T001 follow-up. shasum -a 256 verified all 13 unchanged documents, re-baselined both restored files. API bundle overrides ARCHITECTURE §§7–9,11,13–16 sketches. Persist P01 before provider creation and P02 only for a verified provider payment ID. Acknowledge durable P04 inbox before worker processing. Use CAPI16–18 without partial results, allow inactive dashboard access, use API01 scoped header and per-job backoff. CON-11 settlement display remains deferred per §8 and sandbox scope. C04 fixed seeds supersede illustrative categories.
+- T006–T008 partial. Service-local src/main/resources/db/migration SQL includes the 23 application tables, Spring Session, category seeds, audit triggers, O03/O07/P01/P08 amendments, immutable snapshots and capture guards. Flyway Maven plugin uses Boot-managed versions. CI runs flyway:migrate and flyway:validate per database, followed by infra/check-{contributor,order,payment}.sql. No automatic migration on service startup. Empty databases only.
+- T009 pending. Temporary Python static check matched table sets, column counts, all amendment names exactly once, 16 distinct UUIDv4 seeds and retry index presence. This does not validate SQL execution. Offline flyway:info failed resolving uncached org.flywaydb:flyway-maven-plugin:12.11.0. Maven Central DNS unavailable. Real PostgreSQL, Testcontainers, Hibernate mappings/validation, concurrency and rollback checks remain open. Further work includes deferred ledger completeness and same-transaction entry checks, job transition/requeue enforcement, operator permissions and category assignment rules. No provider calls.
+- Final scaffold check. mvn -o -B -Dmaven.repo.local=<temporary cache> -DargLine=-javaagent:<cached mockito-core-5.24.0.jar> -f <service>/pom.xml clean verify succeeded independently for all three services (3 passed, 0 failed, 0 skipped). All 15 restored source checksums passed. No Git repository detected by git status --short.
+
+### M01 HTTP contracts — 2026-12-15
+- T002/T004 follow-up. Docker CLI 29.10.1 and Compose 5.8.1 now installed. docker compose --env-file <temporary validation placeholders> config --quiet passed. Docker daemon socket denied, node and npm unavailable. The database and frontend gates remain open.
+- T010 done (2/62). API01, ARCHITECTURE §§13–14, SECURITY validation and TESTING common HTTP. Each independent service has api/ApiInput, ApiResponse, ApiResponses, ApiExceptionHandler, RateLimitExceeded and RequestIdFilter with ApiContractTest and ApiHttpTest. Public request IDs are replaced by default. Enable app.trusted-ingress only when every inbound connection passes through a trusted proxy or authenticated service boundary. No new production route. T011 owns the actual limiter, service credentials and deadlines.
+- Focused Order tests caught permissive Spring UUID binding and a missing Retry-After value. Custom UUID binding and a typed delay fixed both. mvn -Dtest=ApiHttpTest,ApiContractTest test passed 37/37. Repeated the offline clean verify command above for each service, 38/38 each including startup, total 114 passed, 0 errors, failures or skips. jar tf confirmed test controllers absent from all three JARs. shasum -a 256 -c verified all 15 specification files unchanged. No database or provider calls in these tests.
+
+### Further sandbox work — 2026-12-15
+- T011 partial. Added InternalAccess, CallerBudget, RequestDeadline and InternalAccessTest to the three api packages plus .env.example. API01/INTER_SERVICE_API caller matrix, deny missing credentials locally, require configured keys for sandbox, constant-time matching and shared rotation budget. Focused tests 15/15, then offline clean verify 129/129 using the same temporary cache and agent. Bucket4j unavailable in the cache and Maven Central DNS failed, so a synchronized token bucket currently supplies burst 25 and greedy 5/s. Revisit Bucket4j, endpoint-specific public limits and SQL/client deadlines as integrations land. Docker socket still denied. Node/npm still absent.
+- T012 done. Contributor and Order privacy packages, .env.example. AES-256-GCM format 1 stores a byte format, big-endian four-byte key version, random 12-byte nonce, ciphertext and 16-byte tag. AAD covers format, version, original UUID and UTF-8 field name. Independent lookup and cursor keys, sandbox startup validation, constant-time cursor verification, no sensitive diagnostics. OpenSSL C and Python HMAC fixture comparisons, tamper, rotation, contact, owner and precision tests passed. Offline clean verify 139/139 then two additional PrivacyConfigurationTest cases passed. Consent projection remains T044.
+- T021 done. Payment pricing/FeeCalculator and FeeController plus tests. PAYMENT_API fee estimate, PAYMENT_FLOW Pricing and DATABASE §1. Rates must be explicitly supplied in the documented 0–2000 bps range. Checked 17,010 combinations against exhaustive search, overflow, zero rates, strict input, scoped caller access and response fields. Focused tests 4/4 and 9/9. Offline clean verify 154 passed (49 Contributor, 49 Order, 56 Payment), no failures or skips.
+- T019 partial. infra/sandbox/catalogue.sql requires explicit fixture prices, rate and reason, serializes initial activation and refuses an existing catalogue. T020 partial. Added sandbox JDBC profile and per-service pool settings, Order catalogue controller/repository, .env.example URLs and CI packaging check. CatalogueControllerTest 3/3 passed with mocked repository. Offline -Psandbox compile succeeded, -Psandbox -DskipTests package blocked by uncached spring-boot-starter-jdbc 4.2.0 and postgresql 42.7.14. Still need actual bootstrap, Operator grant, real PG checks and ingress limits.
+- T022 partial. PricePreviewController, PricePreviewService and PaymentFeeClient with PricePreviewTest. OAPI02 and Payment fee estimate, 1 KiB limit, strict UUID, ten-second budget, independent read before network, exact numeric validation, mapped upstream errors and no retries. Eight focused MVC/client tests passed with simulated dependencies. Offline clean verify 165/165. End-to-end HTTP and real PG remain blocked.
+- T014 partial. Contributor profile/PublicProfile, PublicProfileRepository, PublicProfileController, PublicProfileTest. CAPI01 public field allowlist, active-only SELECT, no contact columns, generic 404, UUID WebP paths and link validation. Focused mocked MVC 10/10 passed. Static image path /images/contributors/ awaits T017/T056. Real PG still needed.
+- T018 partial. Contributor eligibility package provides the provisional Order-only lookup exclusively under sandbox, gated by active/nondeleted state and explicit fixture UUIDs. Missing allowlist denies all. Mixed production profiles and provider credentials in Contributor reject startup. Four focused negative tests passed. Positive PG lookup and image/credential fixtures remain pending. No C06 or real account verification.
+- T023 domain validation passed 6/6 focused OrderPreparation tests covering OAPI03 and O03/O04, Unicode, independent consents, encryption, HALF_UP, overflow, expiry and price reconfirmation. HTTP headers, body limit and 409 metadata remain part of T028.
+- T024 partial. OrderCreationRepository and OrderCreationIT implement T1 reservation and T3 revalidation, item and commission locks, atomic order/details/audit and reservation association. OAPI03 and DATABASE O02–O06. test-compile passed. CI runs the integration test explicitly with -Psandbox after migration and catalogue fixtures. Concurrent reservation and rollback tests have not executed locally.
+- T025 done. PaymentProvider and test-only FakePaymentProvider. PaymentProviderTest 3/3 passed for ambiguous response, evidence isolation and no implied idempotency or fabricated attempt on create. The fake intentionally permits multiple orders per receipt to detect unsafe retry assumptions.
+- Provider review. Razorpay docs https://razorpay.com/docs/api/orders/create/ and https://razorpay.com/docs/api/orders/fetch-with-id/ specify order receipt and uniqueness. No assumption of create replay. https://razorpay.com/docs/api/payments/fetch-with-id/ and https://razorpay.com/docs/api/orders/fetch-payments/ examples show created_at, which cannot establish capturedAt. Use no invented timestamp. Signature references https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/ and https://razorpay.com/docs/webhooks/validate-test/. No provider API called.
+- T026 partial. Payment creation package includes P01/P08 creation, atomic initial claim and P03 history, version-fenced finalization and UNKNOWN scheduling. Separate sandbox + razorpay-test profiles required. Four focused orchestration tests passed with mocks (claim order, wrong key, deadline, credential rejection, ambiguous response and mismatch). Real concurrency, duplicate metadata and recovery still open.
+- T027 partial. Payment provider/razorpay/RazorpayTestAdapter with fixed HTTPS host, no redirects or automatic create replay, strict evidence checks, no invented capture time. 11/11 mocked adapter tests passed. LocalCredentialsIT 1/1 verified Payment-only local credential loading and Basic header against a mocked client. The file is excluded from Git and Docker, mode 0600, outside classpath. No real credentials in source. Host resolution for api.razorpay.com failed. No actual Razorpay requests made, credentials and provider behaviour unverified remotely. An independent webhook secret is still required for webhook intake.
+- T028 partial. Order creation controller, clients, service, finalization repository, and four passing orchestration tests using mocks. Both sandbox and razorpay-test profiles required. Initial checkout only accepts a matching INR amount and a test key. Confirmed duplicate suppression, price reduction, timeout without replay, and suppression of checkout on reported concurrent success. Real PG finalization races, cross-service HTTP, status recovery and end-to-end payment still unverified.
+- T029/T030 partial. RazorpaySignatures and tests passed 3/3 independent HMAC cases covering stored provider order ID, exact raw bytes and independent webhook secret. No callback or webhook success endpoint until durable verification and capture are implemented.
+- Explicit opt-in RazorpayAuthenticationIT uses documented GET /v1/orders?count=1 (https://razorpay.com/docs/api/orders/fetch-all/) and discards the body. mvn -Dtest=RazorpayAuthenticationIT -Drazorpay.test.auth=true test failed to connect, no HTTP status or remote credential verdict. Local mocked authentication passed separately.
+- T030 route rationale. PAYMENT_API proposed POST /api/v1/webhooks/razorpay accepts provider notifications independently of browser callbacks. Sandbox + razorpay-test only. P04 normalized fields follow https://razorpay.com/docs/webhooks/payments/. No new schema. Acknowledgement covers durable receipt, never payment success.
+- WebhookReceiver, WebhookController and WebhookInbox now verify raw bytes, enforce 256 KiB, retain only allowlisted evidence and acknowledge supported events after commit. Four focused tests passed. PaymentCreationIT and WebhookInboxIT added to CI for real PostgreSQL fencing and concurrent duplicate delivery. Not run locally. Webhook intake still requires separate secret and a worker before end-to-end use.
+- T035 done. Order events/PaymentEvent and PaymentEventCodec implement OAPI09 version-one typed validation and SHA-256 over compact UTF-8 using declared contract field order with lowercase UUIDs and normalized UTC instants. Two tests passed including independent Python hashlib golden vectors for success and failure, missing flags, malformed fields, duplicate keys, conflicting values and overflow.
+- T023 done. Additional OrderCreationControllerTest coverage passed 3/3 including mandatory canonical UUIDv4 key, duplicate headers, query rejection, 4096-byte cap, invalid pricing, duplicate association metadata and PRICE_CHANGED preview. T028 integration and SQL checks remain outstanding.
+- 2026-12-15 checkpoint 7/62 done. Offline clean verify with temporary Maven cache and Mockito agent passed 219 tests (Contributor 63, Order 75, Payment 81), zero failures/errors/skips in regular suites. LocalCredentialsIT passed separately. RazorpayAuthenticationIT attempted once and failed before HTTP response due to network access. No payment created. YAML parse and docker compose config --quiet passed, 15 specification checksums unchanged. Private configuration mode 0600, ignored per temporary Git index, key material absent from other workspace files, build logs and packaged application classes. Working directory still lacks Git metadata. See services/payment_processing/SANDBOX.md. No frontend build, real DB suite, checkout verification, accepted capture or end-to-end sandbox claim.
+
+### T031 webhook worker — 2026-12-15
+- Partial. DATABASE P04, PAYMENT_FLOW recovery jobs and PAYMENT_API webhook contract. Payment webhook/WebhookJobs claims a due row with SKIP LOCKED and a 60-second lease, recovers stale claims and caps automatic attempts at six. WebhookWorker fetches payment and order after the claim connection closes. WebhookEvidenceHandler defines the transaction boundary for T032. The event and aggregate are locked before applying evidence, with a final lease/version check and rollback on stale completion. Missing handlers leave the queue untouched. No provider requests made.
+- Offline Maven using the temporary cache and Mockito agent above. -Dtest=WebhookWorkerTest test passed 8/8. Payment clean verify passed 89/89, no failures, errors or skips in the regular suite. WebhookJobsIT compiled and is wired into .github/workflows/checks.yml before WebhookInboxIT. Ruby YAML parse passed. All 15 specification checksums matched.
+- -Psandbox -Dtest=WebhookJobsIT test failed before execution because spring-boot-starter-jdbc 4.2.0 and postgresql 42.7.14 are uncached. Maven Central and api.razorpay.com DNS unavailable, Docker socket denied and pg_isready returned no response. Keep T031 open until PostgreSQL concurrency, rollback and retry checks run and the T032 handler is wired. Git status unavailable because this workspace has no Git metadata.
+
+### T032 payment attempt handling — 2026-12-15
+- Partial. Payment attempt/AttemptTransition, PaymentAttemptService, AttemptRepository and CaptureRepository implement DATABASE P01–P03 and the required capture effects in P05–P07, PAYMENT_FLOW provider verification and OAPI09 payloads. Wired WebhookEvidenceHandler into the sandbox worker. Evidence and aggregate checks precede writes. Verified acceptance, PAID, revision, history, the five capture entries, outbox and webhook completion share one transaction. Unchanged evidence has no effects. Extra or mismatched captures record only actual customer payment in its original currency and require investigation.
+- PaymentProvider evidence can carry an independently verified failure time. No Razorpay timestamp mapping was invented. Without a verified capture or failure time the handler rolls back and the worker schedules bounded retry with MISSING_EVENT_TIME. Failure events conservatively use definitiveFailure=false pending complete provider discovery. T033 ledger enforcement/adjustments and T034 delivery remain open.
+- Offline Maven with the earlier temporary cache and Mockito agent. Focused -Dtest=PaymentAttemptServiceTest,AttemptTransitionTest,WebhookWorkerTest test initially passed 20/20. Added three more regression cases for precision, provider association and late authorization. Final Payment clean verify passed 104/104 regular tests with no failures or skips. YAML parse and all 15 original specification checksums passed.
+- PaymentAttemptIT compiled and added to .github/workflows/checks.yml for competing captures, redelivery and rollback on outbox conflict. Offline -Psandbox -Dtest=PaymentAttemptIT test failed before execution due to missing spring-boot-starter-jdbc 4.2.0 and postgresql 42.7.14. Maven Central DNS unavailable, Docker socket denied, pg_isready no response. Keep T032 unchecked pending real PostgreSQL evidence and provider timestamp verification. No provider traffic, live credentials or settlement work. Workspace still has no Git metadata.
+
+### T033 — ledger controls and actual gateway charges
+- DATABASE P05/P06 and PAYMENT_FLOW provider verification require immutable capture sets, exact order/attempt linkage and signed actual fee changes. V5 adds enforcement triggers only, preserving the approved tables, columns and indexes. New capture keys use the existing CAPTURE / UNEXPECTED_CAPTURE convention. Actual charges are recorded in payment currency. Refund and chargeback allocation policies remain deferred.
+- Razorpay payment entity https://razorpay.com/docs/api/payments/entity/ describes fee including GST and tax as GST. For captured INR evidence use fee minus tax for the net gateway fee when both are known. Missing tax leaves the net fee unknown. Foreign currency charging semantics remain unverified, so keep foreign capture amounts without inferring fees.
+- Added signed charge changes, attempt-version checks for stale webhook observations and V5 deferred ledger validation. PaymentAttemptIT now covers repeated corrections, unknown versus zero, sealed headers, empty adjustments and attempted extra earnings.
+- Offline Maven focused PaymentAttemptServiceTest, WebhookWorkerTest, FeeAdjustmentTest and RazorpayTestAdapterTest passed 39/39. Offline clean verify passed Contributor 63, Order 75 and Payment 115 with zero skips. Packaged V5 matched source and shasum verified all 15 specifications.
+- T033 remains open. PaymentAttemptIT compiled but offline -Psandbox -Dtest=PaymentAttemptIT test stopped before execution because spring-boot-starter-jdbc 4.2.0 and postgresql 42.7.14 were unavailable. pg_isready reported no response. V5 and ledger integration still need real PostgreSQL verification. T032 provider timestamp gap remains. No Razorpay traffic.
+
+### Contributor service review, 2026-12-16
+
+- T057 partial, D15 and DETAILED_PROJECT_DOCS/api/contributor/CAPI16–18. History uses OrderHistory and PaymentHistory interfaces. Sandbox eligibility checks the fixture allowlist around ActiveContributors lookups. No public route or database schema changes.
+- Contributor emits structured JSON request logs with requestId, route template, status and durationMs. Layer completions use INFO and starts use DEBUG. See the contributor logging follow-up. The contributor.operation timer counts and times intercepted calls by layer, operation and outcome (returned or exception). Use http.server.requests for final HTTP outcomes. Repository timings include connection acquisition and mapping. They do not measure individual SQL statements.
+- Actuator health probes and metrics are on loopback only, default port 9081 (CONTRIBUTOR_MANAGEMENT_PORT). Keep management off ingress. CAPI18 mentions 17 planned metrics without specifying the inventory. Exact coverage, alerts and incident runbooks remain open.
+- Evidence in services/contributor_service: mvn -B -Psandbox clean test passed 91 tests. Flyway migrate and validate passed on isolated PostgreSQL. mvn -B -Psandbox -Dtest=ContributorSandboxIT test passed separately with an empty eligibility allowlist. Missing public profile returned 404, metrics recorded controller/service/repository calls, and only the management listener served the meter. Local Compose environment rejected an invalid allowlist UUID, and host PostgreSQL on 5432 lacked contributor_runtime. No local credentials or database roles changed on that server.
+
+### Contributor clean architecture follow-up
+
+- The 91 tests and PostgreSQL check above describe the intermediate revision only. After the user deferred testing, the final revision passed compilation of main and test sources with `mvn -B -o -Psandbox -DskipTests clean test-compile` in services/contributor_service. Runtime and regression verification remain pending.
+- Kept feature packages per T003. Within auth, profile, eligibility and history, use case services own the rules and depend on application interfaces. Spring configuration wires implementations. Services have no imports from Spring, servlet APIs or the HTTP API package. Application exceptions and deadlines are mapped at the HTTP boundary.
+- CAPI03–09, CAPI16–18 and the sandbox-only eligibility path retain their route definitions. Session, CSRF, password hashing, multipart parsing, JDBC, image storage, transaction synchronization and external HTTP calls live in adapters. CAPI09 omitted and null fields retain the existing distinction. Cleanup of newly stored pictures runs on confirmed rollback. Old picture retention remains unresolved.
+- Next verification should cover sandbox bean wiring and telemetry, failed login counter commits, session expiry and revocation, password change, profile rollback and Order/Payment envelope compatibility. No production eligibility or schema change.
+
+### Contributor package and dependency refactor
+
+- Follow-up to T003 and T057. See services/contributor_service/ARCHITECTURE.md for the feature packages, application interfaces and adapter responsibilities. CAPI03 and CAPI07 govern login and password policy, CAPI01 and CAPI08–09 govern profiles, CAPI16–18 govern history. Sandbox eligibility remains provisional.
+- Moved login failure decisions from SQL to LoginPolicy using the injected clock and the locked credential's attempt count. Preserved the five-attempt cap, 15-minute lock and denial after transaction completion. Persistence handles HMAC and AES operations. ContributorEvents limits log data at the application boundary.
+- Compilation evidence for this revision only. From services/contributor_service, sh scripts/compile-core.sh compiled domain then application with java.base alone. mvn -B -o -Psandbox -DskipTests clean test-compile succeeded for 68 main and 18 test sources. Runtime testing remains deferred by request, including real PostgreSQL lockout concurrency, Spring wiring, request metrics and history transport behavior.
+
+### Contributor logging follow-up
+
+- T057 partial. ContributorObservability emits DEBUG starts and failure types plus INFO completions. Added events for domain validation, HTTP boundaries, internal access, CSRF checks, transaction completion, privacy operations, storage cleanup and upstream responses. Contributor sandbox defaults to DEBUG, other profiles to INFO via CONTRIBUTOR_LOG_LEVEL. See services/contributor_service/ARCHITECTURE.md.
+- sh scripts/compile-core.sh and mvn -B -o -Psandbox -DskipTests clean test-compile succeeded in services/contributor_service (68 main and 18 test sources). Runtime log capture, redaction checks and volume measurements remain deferred with the test suite.
+
+- T057 contributor follow-up. Explicit DEBUG and INFO calls now appear in all five controllers and five repositories. All six services emit typed policy events. Core and Maven compilation passed with tests skipped. javap confirmed the login DEBUG and INFO calls in the compiled controller. No runtime log capture or deployment performed.
+
+- T057 structured logging. The contributor source scan found 247 SLF4J emission sites with layer, operation and step fields. No plain logger.debug/info/warn/error/trace calls remained. Service checkpoints use typed events. sh scripts/compile-core.sh and mvn -B -o -Psandbox -DskipTests clean test-compile passed. Runtime logging verification and load measurements remain deferred.
+
+### Manual contributor sandbox checks — 2026-12-16
+
+- Seeded one active dummyuser directly in the isolated contributor_db on loopback port 56482 using a single transaction for contributor, profile, credentials and website. Confirmed four operator audit inserts, contact encryption round trips, lookup hashes and Argon2 verification. The picture is a local 1×1 WebP placeholder. No live provider or shared database was used.
+- Flyway validated four migrations. Frontend npm run build passed. CAPI01 through the local frontend proxy returned 200 with six public fields, no-store, nosniff and matching request ID. Unknown name returned 404, short name and unexpected query returned 400. The existing React app has no public profile route.
+- Initial Chromium sign-in returned 503 because the PostgreSQL audit trigger rejected missing actor context. Added transaction-local actor and request settings via AuditContextRepository for system login writes and authenticated contributor changes. Added a real PostgreSQL integration check for actor selection and context cleanup. sh scripts/compile-core.sh and mvn -B -Psandbox -Dtest='*Test,ContributorSandboxIT' clean package passed (93 tests, zero failed, errored or skipped).
+- Retested the built React UI in Chromium. CAPI05 and CAPI06 returned 200, a Secure HttpOnly session cookie was present, CAPI03 returned LOGIN_SUCCESSFUL with a committed transaction, and the refreshed CSRF request succeeded. The login request emitted 69 correlated events across ten layers. A scan of the service log found no fixture username, phone, test password or Argon2 prefix.
+- The automatic dashboard request returned 502 after an upstream transport failure. T046 is open. Payment has an internal access rule for financial-summary but no matching controller was found. Additional manual UI flows remain pending.
+
+### Order catalogue and preview | 2026-12-17
+
+- T020 and T022 partial. Feature-first catalogue separation, structured JSON logging, and up to two retries for transient read-only fee estimate failures. This supersedes the earlier no-retry note for estimates. No order creation retry added.
+- Order clean verify passed 79 tests. Flyway migrate and validate succeeded on disposable PostgreSQL. Sandbox package passed 3 tests across CatalogueRepositoryIT and OrderCreationIT. A packaged sandbox GET returned Coffee, Tea, Dosa in order with inactive and deleted rows excluded. Checked 13 correlated log events with no item names or IDs. Local run supplied ORDER_AES_VERSION=1 to match the existing sandbox key version.
+- Open contract difference. OAPI01 lists INTERNAL_SERVER_ERROR and RATE_LIMIT_EXCEEDED. Existing shared Order mappings use INTERNAL_ERROR and RATE_LIMITED. Preserved shared mappings pending reconciliation. Nginx limits and live Order-to-Payment integration remain unverified.
+
+### Order creation and event boundaries | 2026-12-17
+
+- T024/T028 partial. Separated OAPI03 request and checkout rules, application orchestration, JDBC, HTTP, web and sandbox wiring. Domain and application compile using only Java 21 java.base. Added this dependency check to the backend workflow. T035 codec and evidence validation separated. Existing success and failure canonical hash vectors still pass.
+- Order offline clean verify passed 87 tests. Fresh PostgreSQL Flyway migration and validation succeeded. Sandbox clean package passed four integration tests, including an UNKNOWN payment association, conflicting association rollback and subsequent completion with the original association.
+- Loopback smoke test used the packaged Payment fee endpoint, disposable Order PostgreSQL and deterministic Contributor eligibility stub. Verified 200 PRICE_PREVIEW_FETCHED, 409 PRICE_CHANGED and 409 IDEMPOTENCY_KEY_ALREADY_USED. The price conflict trace covered six layers and excluded test names, item ID, idempotency key and scoped client keys. No external provider call. This does not verify provider creation or automatic recovery.
+- T036/T037 event processing, T039 status, retry, transaction history and T056 Nginx remain separate tasks. No Nginx configuration was present to test public limits. OAPI01 error-code difference remains open.
+
+### T050 public contributor page | 2026-12-17
+
+- Implemented /c/:username in frontend/src/features/appreciation with parallel public profile and catalogue reads, single-item selection, cancellable fee preview and optional details with separate consents. Vite forwards the public API requests to local Contributor and Order services. Set CONTRIBUTOR_IMAGE_DIR to the sandbox WebP directory for local pictures.
+- npm run build passed. Local Playwright checks passed for dummyuser, missing profile, anonymous browsing without session/CSRF calls, catalogue outage and retry, both fixture items, ₹102.42 Tea preview, WhatsApp phone validation, 320px width and contributor login navigation. Used actual sandbox services with a simulated catalogue outage. The one-pixel fixture uses initials.
+- T051 remains open. Proceed stays disabled pending backend eligibility and checkout integration. No details are submitted or persisted by the page.
+
+### Contributor payment account amendment | 2026-12-17
+
+- T018 revised and completed for sandbox. The explicit company-first collection requirement supersedes earlier C06/CAPI19 deferral, allowlist and operator-only submission notes. Contributors submit their own bank details. Verification, activation and replacement approval remain operator-controlled. See [the amendment](md/CONTRIBUTOR_PAYMENT_ACCOUNT.md). Original specifications preserved.
+- V5 adds encrypted bank destinations, single-active uniqueness, restricted runtime grants, history protection and state-only audit. The private interceptor gained a separate, optional operator scope because the baseline only supported manual DB operators. Eligibility now reads authoritative records by ID or username. No provider operation or settlement code.
+- Fresh disposable PostgreSQL applied and validated all five migrations. Runtime privilege checks, scripts/compile-core.sh and offline Maven sandbox clean verify passed. 105 tests passed, 0 skipped, including 10 account integration tests and 2 sandbox regression tests. A forced constraint failure initially exposed masked fields in PostgreSQL error detail. A scoped runtime logging change removed that detail. Final application and database log checks passed.
+- Existing deployments need V5, the documented PostgreSQL role settings, sandbox operator credentials and a restart. Downstream work remains for Order and Payment to decode the new eligibility response, freeze the logical paymentAccountId and revalidate new attempts while preserving capture reconciliation. The prior Order decoder still expects SANDBOX_ELIGIBILITY_FETCHED. No changes to those services in this task.

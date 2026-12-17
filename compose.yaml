@@ -1,0 +1,91 @@
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set the local bootstrap password}
+      CONTRIBUTOR_MIGRATION_PASSWORD: ${CONTRIBUTOR_MIGRATION_PASSWORD:?Set a distinct local password}
+      CONTRIBUTOR_DB_PASSWORD: ${CONTRIBUTOR_DB_PASSWORD:?Set a distinct local password}
+      ORDER_MIGRATION_PASSWORD: ${ORDER_MIGRATION_PASSWORD:?Set a distinct local password}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?Set a distinct local password}
+      PAYMENT_MIGRATION_PASSWORD: ${PAYMENT_MIGRATION_PASSWORD:?Set a distinct local password}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set a distinct local password}
+    volumes:
+      - ./infra/init:/docker-entrypoint-initdb.d:ro
+      - database:/var/lib/postgresql
+    networks: [database]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  contributor:
+    build:
+      context: .
+      dockerfile: services/contributor_service/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: sandbox
+      CONTRIBUTOR_DB_URL: jdbc:postgresql://postgres:5432/contributor_db
+      CONTRIBUTOR_DB_PASSWORD: ${CONTRIBUTOR_DB_PASSWORD:?Set a distinct local password}
+      CONTRIBUTOR_AES_VERSION: ${CONTRIBUTOR_AES_VERSION:?Set the current sandbox AES key version}
+      CONTRIBUTOR_AES_KEYS: ${CONTRIBUTOR_AES_KEYS:?Set sandbox AES keys}
+      CONTRIBUTOR_EMAIL_HMAC_KEY: ${CONTRIBUTOR_EMAIL_HMAC_KEY:?Set the sandbox email HMAC key}
+      CONTRIBUTOR_PHONE_HMAC_KEY: ${CONTRIBUTOR_PHONE_HMAC_KEY:?Set the sandbox phone HMAC key}
+      ORDER_TO_CONTRIBUTOR_KEY: ${ORDER_TO_CONTRIBUTOR_KEY:?Set the scoped Order caller key}
+      OPERATOR_TO_CONTRIBUTOR_KEY: ${OPERATOR_TO_CONTRIBUTOR_KEY:-}
+      CONTRIBUTOR_OPERATOR_ID: ${CONTRIBUTOR_OPERATOR_ID:-}
+      CONTRIBUTOR_ACCOUNT_MIN_DIGITS: ${CONTRIBUTOR_ACCOUNT_MIN_DIGITS:-9}
+      CONTRIBUTOR_ACCOUNT_MAX_DIGITS: ${CONTRIBUTOR_ACCOUNT_MAX_DIGITS:-18}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database]
+    ports:
+      - "127.0.0.1:8081:8081"
+  order:
+    build:
+      context: .
+      dockerfile: services/order_service/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: sandbox
+      ORDER_DB_URL: jdbc:postgresql://postgres:5432/order_db
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?Set a distinct local password}
+      ORDER_AES_KEYS: ${ORDER_AES_KEYS:?Set sandbox Order AES keys}
+      ORDER_CURSOR_HMAC_KEY: ${ORDER_CURSOR_HMAC_KEY:?Set the Order cursor HMAC key}
+      PAYMENT_BASE_URL: http://payment:8083
+      ORDER_TO_PAYMENT_KEY: ${ORDER_TO_PAYMENT_KEY:?Set the scoped Payment caller key}
+      CONTRIBUTOR_BASE_URL: http://contributor:8081
+      ORDER_TO_CONTRIBUTOR_KEY: ${ORDER_TO_CONTRIBUTOR_KEY:?Set the scoped Contributor caller key}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      payment:
+        condition: service_started
+      contributor:
+        condition: service_started
+    networks: [database]
+    ports:
+      - "127.0.0.1:8082:8082"
+  payment:
+    build:
+      context: .
+      dockerfile: services/payment_processing/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: sandbox
+      PAYMENT_DB_URL: jdbc:postgresql://postgres:5432/payment_db
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set a distinct local password}
+      ORDER_TO_PAYMENT_KEY: ${ORDER_TO_PAYMENT_KEY:?Set the scoped Order caller key}
+      CONTRIBUTOR_TO_PAYMENT_KEY: ${CONTRIBUTOR_TO_PAYMENT_KEY:?Set the scoped Contributor caller key}
+      GATEWAY_FEE_BPS: ${GATEWAY_FEE_BPS:?Set the configured sandbox fee rate}
+      GATEWAY_TAX_BPS: ${GATEWAY_TAX_BPS:?Set the configured sandbox tax rate}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:?Set a sandbox key ID or local placeholder}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database]
+    ports:
+      - "127.0.0.1:8083:8083"
+networks:
+  database:
+    internal: true
+volumes:
+  database:

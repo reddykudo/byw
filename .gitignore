@@ -1,0 +1,16 @@
+.DS_Store
+.idea/
+*.iml
+.vscode/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.log
+target/
+node_modules/
+dist/
+coverage/

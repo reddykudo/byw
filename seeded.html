@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Contributor SQL Insert Generator</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/bcryptjs/2.4.3/bcrypt.min.js"></script>
+  <style>
+    :root { --bg: #f8fafc; --card: #ffffff; --border: #cbd5e1; --text: #0f172a; --muted: #64748b; --primary: #2563eb; --primary-hover: #1d4ed8; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); max-width: 960px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1.5rem; margin-bottom: 1.5rem; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+    h1 { margin-top: 0; font-size: 1.5rem; }
+    h2 { font-size: 1.1rem; margin-top: 0; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.5rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+    .field { display: flex; flex-direction: column; }
+    label { font-weight: 600; font-size: 0.85rem; margin-bottom: 0.3rem; }
+    input, select { padding: 0.55rem; border: 1px solid var(--border); border-radius: 5px; font-size: 0.95rem; font-family: inherit; }
+    input:focus, select:focus { outline: none; border-color: var(--primary); }
+    .hint { font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; }
+    .row { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
+    .row input { flex: 1; }
+    button { background: var(--primary); color: #fff; border: none; padding: 0.65rem 1.25rem; border-radius: 5px; cursor: pointer; font-weight: 600; font-size: 0.95rem; }
+    button:hover { background: var(--primary-hover); }
+    button.sec { background: #475569; padding: 0.45rem 0.9rem; font-size: 0.85rem; }
+    button.del { background: #dc2626; padding: 0.45rem 0.8rem; font-size: 0.85rem; }
+    .actions { display: flex; gap: 0.75rem; align-items: center; margin-bottom: 0.75rem; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.84rem; margin: 0; }
+    .badge { display: inline-block; background: #e0e7ff; color: #1e40af; font-size: 0.75rem; font-weight: 600; padding: 0.15rem 0.5rem; border-radius: 4px; margin-left: 0.5rem; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h1>Contributor Multi-Table SQL Generator <span class="badge">Local Execution</span></h1>
+    <p class="hint">Generates UUIDv4 identifiers, AES-GCM encrypted <code>bytea</code> fields, 32-byte HMAC-SHA256 lookup hashes, and bcrypt password hashes locally in your browser.</p>
+  </div>
+
+  <form id="sqlForm">
+    <!-- 1. Contributors -->
+    <div class="card">
+      <h2>1. <code>contributors</code> Table</h2>
+      <div class="grid">
+        <div class="field">
+          <label>Full Name *</label>
+          <input type="text" id="fullName" maxlength="150" required placeholder="Ravi Kumar" />
+        </div>
+        <div class="field">
+          <label>Username * (7–20 lowercase letters/digits)</label>
+          <input type="text" id="username" pattern="^[a-z0-9]{7,20}$" required placeholder="ravikumar01" />
+        </div>
+        <div class="field">
+          <label>Email * (Encrypted + HMAC-SHA256 Lookup)</label>
+          <input type="email" id="email" required placeholder="ravi@example.com" />
+        </div>
+        <div class="field">
+          <label>Category UUID * (<code>category_id</code>)</label>
+          <input type="text" id="categoryId" pattern="^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" required placeholder="xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx" />
+        </div>
+        <div class="field">
+          <label>Primary Phone * (+91 mandatory)</label>
+          <input type="text" id="primaryPhone" pattern="^\+91[0-9]{10}$" required value="+91" />
+          <span class="hint">Format: +91 followed by 10 digits</span>
+        </div>
+        <div class="field">
+          <label>Secondary Phone (Optional, +91)</label>
+          <input type="text" id="secondaryPhone" pattern="^(\+91[0-9]{10})?$" placeholder="+919876543210" />
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Contributor Profiles -->
+    <div class="card">
+      <h2>2. <code>contributor_profiles</code> Table</h2>
+      <div class="grid">
+        <div class="field">
+          <label>Profile Picture Key *</label>
+          <input type="text" id="profilePicKey" maxlength="500" required placeholder="contributors/avatars/ravi.jpg" />
+        </div>
+        <div class="field">
+          <label>Biography (Max 100 chars, optional)</label>
+          <input type="text" id="biography" maxlength="100" placeholder="Software engineer & open-source contributor" />
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Contributor Credentials -->
+    <div class="card">
+      <h2>3. <code>contributor_credentials</code> Table</h2>
+      <div class="grid">
+        <div class="field">
+          <label>Password * (Hashed via bcrypt)</label>
+          <input type="password" id="password" required placeholder="Enter initial password" />
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Contributor Links -->
+    <div class="card">
+      <h2>4. Social / External URLs (Optional)</h2>
+      <div id="linksContainer">
+        <div class="row">
+          <input type="text" class="link-label" placeholder="Label / Platform (e.g. GitHub)" />
+          <input type="url" class="link-url" placeholder="https://github.com/username" />
+          <button type="button" class="sec" onclick="addLinkRow()">+ Add URL</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Crypto Keys Config (Editable in UI or Pre-filled) -->
+    <div class="card">
+      <h2>Cryptographic Keys Configuration</h2>
+      <div class="grid">
+        <div class="field">
+          <label>AES Version</label>
+          <input type="number" id="aesVersion" value="1" required />
+        </div>
+        <div class="field">
+          <label>AES Key (Base64URL, 32 bytes)</label>
+          <input type="text" id="aesKey" value="UHJfRRNB3DWb0a9Wz75-jkN6tWJ7kjGfg3cQQsyaDMo" required />
+        </div>
+        <div class="field">
+          <label>Email HMAC Key (Base64URL)</label>
+          <input type="text" id="emailHmacKey" value="gG1hX7z-iXNWxyhGO2OcZP5i_9Ae3UcYgY9C25RuP40" required />
+        </div>
+        <div class="field">
+          <label>Phone HMAC Key (Base64URL)</label>
+          <input type="text" id="phoneHmacKey" value="vcJbL8X7Z4JFaMFxQ03-GRbIRzqyOC-S6q7n0M-vZaE" required />
+        </div>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button type="submit">Generate Single SQL Transaction</button>
+    </div>
+  </form>
+
+  <div class="card">
+    <div class="actions" style="justify-content: space-between;">
+      <h2 style="border:none; margin:0; padding:0;">Generated PostgreSQL Query</h2>
+      <div>
+        <button type="button" class="sec" onclick="copySql()">Copy SQL</button>
+        <button type="button" class="sec" onclick="downloadSql()">Download .sql</button>
+      </div>
+    </div>
+    <pre id="output">-- Fill in the fields above and click "Generate Single SQL Transaction"</pre>
+  </div>
+
+  <script>
+    function addLinkRow() {
+      const container = document.getElementById("linksContainer");
+      const row = document.createElement("div");
+      row.className = "row";
+      row.innerHTML = `
+        <input type="text" class="link-label" placeholder="Label / Platform" />
+        <input type="url" class="link-url" placeholder="https://..." />
+        <button type="button" class="del" onclick="this.parentElement.remove()">Remove</button>
+      `;
+      container.appendChild(row);
+    }
+
+    function base64UrlToBytes(b64url) {
+      let b64 = b64url.trim().replace(/-/g, "+").replace(/_/g, "/");
+      while (b64.length % 4 !== 0) b64 += "=";
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+
+    function bytesToHex(bytes) {
+      return "\\x" + Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function sqlStr(val) {
+      if (val === null || val === undefined || val === "") return "NULL";
+      return "'" + String(val).replace(/'/g, "''") + "'";
+    }
+
+    // Produces 32-byte HMAC-SHA256 digest formatted as PostgreSQL bytea
+    async function computeHmacBytea(keyB64Url, plaintext) {
+      const keyBytes = base64UrlToBytes(keyB64Url);
+      const cryptoKey = await crypto.subtle.importKey(
+        "raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+      );
+      const sig = await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(plaintext));
+      return `'${bytesToHex(new Uint8Array(sig))}'::bytea`;
+    }
+
+    // Produces [1-byte version][12-byte random IV][AES-256-GCM ciphertext + 16-byte tag] as PostgreSQL bytea
+    async function encryptAesGcmBytea(keyB64Url, version, plaintext) {
+      if (!plaintext) return "NULL";
+      const keyBytes = base64UrlToBytes(keyB64Url);
+      const cryptoKey = await crypto.subtle.importKey(
+        "raw", keyBytes, { name: "AES-GCM" }, false, ["encrypt"]
+      );
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const encrypted = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv }, cryptoKey, new TextEncoder().encode(plaintext)
+      );
+      const cipherBytes = new Uint8Array(encrypted);
+      const payload = new Uint8Array(1 + iv.length + cipherBytes.length);
+      payload[0] = Number(version) & 0xff;
+      payload.set(iv, 1);
+      payload.set(cipherBytes, 1 + iv.length);
+      return `'${bytesToHex(payload)}'::bytea`;
+    }
+
+    document.getElementById("sqlForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        // Generate UUIDv4s
+        const contributorId = crypto.randomUUID();
+        const profileId = crypto.randomUUID();
+        const credentialId = crypto.randomUUID();
+
+        // Read inputs
+        const fullName = document.getElementById("fullName").value.trim();
+        const username = document.getElementById("username").value.trim();
+        const email = document.getElementById("email").value.trim().toLowerCase();
+        const primaryPhone = document.getElementById("primaryPhone").value.trim();
+        const secondaryPhone = document.getElementById("secondaryPhone").value.trim();
+        const categoryId = document.getElementById("categoryId").value.trim();
+        const profilePicKey = document.getElementById("profilePicKey").value.trim();
+        const biography = document.getElementById("biography").value.trim();
+        const password = document.getElementById("password").value;
+
+        // Read keys
+        const aesVersion = parseInt(document.getElementById("aesVersion").value, 10);
+        const aesKey = document.getElementById("aesKey").value;
+        const emailHmacKey = document.getElementById("emailHmacKey").value;
+        const phoneHmacKey = document.getElementById("phoneHmacKey").value;
+
+        // Encrypt & Hash
+        const emailEncrypted = await encryptAesGcmBytea(aesKey, aesVersion, email);
+        const emailLookupHash = await computeHmacBytea(emailHmacKey, email);
+        const primaryPhoneEncrypted = await encryptAesGcmBytea(aesKey, aesVersion, primaryPhone);
+        const primaryPhoneLookupHash = await computeHmacBytea(phoneHmacKey, primaryPhone);
+        const secondaryPhoneEncrypted = await encryptAesGcmBytea(aesKey, aesVersion, secondaryPhone);
+
+        // Bcrypt password hash
+        const salt = dcodeIO.bcrypt.genSaltSync(10);
+        const passwordHash = dcodeIO.bcrypt.hashSync(password, salt);
+
+        // Build Single Giant SQL Transaction (omitting columns with defaults)
+        let sql = `BEGIN;\n\n`;
+
+        sql += `-- 1. Insert into contributors\n`;
+        sql += `INSERT INTO contributors (\n`;
+        sql += `    id,\n`;
+        sql += `    full_name,\n`;
+        sql += `    username,\n`;
+        sql += `    email_encrypted,\n`;
+        sql += `    email_lookup_hash,\n`;
+        sql += `    primary_phone_encrypted,\n`;
+        sql += `    primary_phone_lookup_hash,\n`;
+        sql += `    secondary_phone_encrypted,\n`;
+        sql += `    category_id\n`;
+        sql += `) VALUES (\n`;
+        sql += `    '${contributorId}',\n`;
+        sql += `    ${sqlStr(fullName)},\n`;
+        sql += `    ${sqlStr(username)},\n`;
+        sql += `    ${emailEncrypted},\n`;
+        sql += `    ${emailLookupHash},\n`;
+        sql += `    ${primaryPhoneEncrypted},\n`;
+        sql += `    ${primaryPhoneLookupHash},\n`;
+        sql += `    ${secondaryPhoneEncrypted},\n`;
+        sql += `    '${categoryId}'\n`;
+        sql += `);\n\n`;
+
+        sql += `-- 2. Insert into contributor_profiles\n`;
+        sql += `INSERT INTO contributor_profiles (\n`;
+        sql += `    id,\n`;
+        sql += `    contributor_id,\n`;
+        sql += `    profile_picture_key,\n`;
+        sql += `    biography\n`;
+        sql += `) VALUES (\n`;
+        sql += `    '${profileId}',\n`;
+        sql += `    '${contributorId}',\n`;
+        sql += `    ${sqlStr(profilePicKey)},\n`;
+        sql += `    ${sqlStr(biography)}\n`;
+        sql += `);\n\n`;
+
+        sql += `-- 3. Insert into contributor_credentials\n`;
+        sql += `INSERT INTO contributor_credentials (\n`;
+        sql += `    id,\n`;
+        sql += `    contributor_id,\n`;
+        sql += `    password_hash\n`;
+        sql += `) VALUES (\n`;
+        sql += `    '${credentialId}',\n`;
+        sql += `    '${contributorId}',\n`;
+        sql += `    ${sqlStr(passwordHash)}\n`;
+        sql += `);\n\n`;
+
+        // Optional URLs
+        const labels = document.querySelectorAll(".link-label");
+        const urls = document.querySelectorAll(".link-url");
+        let linkInserts = "";
+        for (let i = 0; i < urls.length; i++) {
+          const u = urls[i].value.trim();
+          const l = labels[i].value.trim();
+          if (u) {
+            const linkId = crypto.randomUUID();
+            linkInserts += `INSERT INTO contributor_links (id, contributor_id, label, url) VALUES ('${linkId}', '${contributorId}', ${sqlStr(l)}, ${sqlStr(u)});\n`;
+          }
+        }
+        if (linkInserts) {
+          sql += `-- 4. Insert into contributor_links (adjust table/column names if needed)\n`;
+          sql += linkInserts + `\n`;
+        }
+
+        sql += `COMMIT;`;
+        document.getElementById("output").textContent = sql;
+      } catch (err) {
+        document.getElementById("output").textContent = "-- Error: " + err.message;
+      }
+    });
+
+    function copySql() {
+      navigator.clipboard.writeText(document.getElementById("output").textContent);
+    }
+
+    function downloadSql() {
+      const content = document.getElementById("output").textContent;
+      const blob = new Blob([content], { type: "application/sql" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `contributor_insert_${Date.now()}.sql`;
+      a.click();
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,2 @@
+.social-row{grid-template-columns:105px minmax(130px,1fr) minmax(110px,.8fr) 25px}
+@media(max-width:390px){.social-row{grid-template-columns:1fr 25px}.social-row select,.social-row input{grid-column:1}.social-row .remove-link{grid-column:2;grid-row:1/4}}

@@ -1,0 +1,15 @@
+spring:
+  datasource:
+    url: ${ORDER_DB_URL}
+    username: order_runtime
+    password: ${ORDER_DB_PASSWORD}
+    hikari:
+      connection-timeout: 2000
+      connection-init-sql: "SET statement_timeout = '3s'; SET lock_timeout = '2s'"
+  sql:
+    init:
+      mode: never
+
+logging:
+  level:
+    in.byw.order: ${ORDER_LOG_LEVEL:DEBUG}

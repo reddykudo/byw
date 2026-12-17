@@ -1,0 +1,216 @@
+package in.byw.order.creation.adapter.http;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import in.byw.order.api.ApiResponse;
+import in.byw.order.application.Deadline;
+import in.byw.order.creation.application.CreationFailure;
+import in.byw.order.creation.application.OrderGateway;
+import in.byw.order.creation.application.OrderStore;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
+import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+
+@Component
+@Profile("sandbox & razorpay-test")
+public class OrderClients implements OrderGateway {
+    private static final Logger logger = LoggerFactory.getLogger(OrderClients.class);
+
+    private static void step(String step) {
+        logger.atDebug().addKeyValue("layer", "client").addKeyValue("operation", "createOrder")
+                .addKeyValue("step", step).log("order_step");
+    }
+
+    private static final Set<String> REASONS = Set.of(
+            "CONTRIBUTOR_INACTIVE", "CONTRIBUTOR_BLOCKED", "BANK_ACCOUNT_NOT_REGISTERED",
+            "BANK_ACCOUNT_NOT_VERIFIED", "BANK_ACCOUNT_INACTIVE", "BANK_ACCOUNT_BLOCKED");
+    private final JsonMapper mapper;
+    private final HttpClient client;
+    private final URI contributor;
+    private final URI payment;
+    private final String contributorKey;
+    private final String paymentKey;
+
+    @Autowired
+    OrderClients(Environment environment, JsonMapper mapper) {
+        this(environment, mapper, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
+    }
+
+    OrderClients(Environment environment, JsonMapper mapper, HttpClient client) {
+        this.mapper = mapper;
+        this.client = client;
+        contributor = URI.create(environment.getRequiredProperty("CONTRIBUTOR_BASE_URL"));
+        payment = URI.create(environment.getRequiredProperty("PAYMENT_BASE_URL"));
+        contributorKey = environment.getRequiredProperty("ORDER_TO_CONTRIBUTOR_KEY");
+        paymentKey = environment.getRequiredProperty("ORDER_TO_PAYMENT_KEY");
+        if (contributorKey.equals(paymentKey) || !contributorKey.matches("[A-Za-z0-9_-]{43,128}")
+                || !paymentKey.matches("[A-Za-z0-9_-]{43,128}") || environment.matchesProfiles("prod", "production")) {
+            throw new IllegalStateException("Invalid sandbox service configuration");
+        }
+    }
+
+    private record PaymentPricing(long appreciationAmountInPaise, long commissionAmountInPaise,
+                                  long contributorEntitlementInPaise, long estimatedGatewayFeeInPaise,
+                                  long estimatedGatewayTaxInPaise, long totalPayableInPaise, String currency) {}
+    private record PaymentRequest(UUID orderId, UUID contributorId, UUID paymentAccountId,
+                                  PaymentPricing pricing, Instant expiresAt) {}
+
+    @Override
+    public Eligibility eligibility(String username, String requestId, Deadline deadline) {
+        return lookup(username, null, requestId, deadline);
+    }
+
+    @Override
+    public Eligibility eligibilityById(UUID contributorId, String requestId, Deadline deadline) {
+        return lookup(null, contributorId, requestId, deadline);
+    }
+
+    private Eligibility lookup(String username, UUID contributorId, String requestId, Deadline deadline) {
+        String query = username == null ? "contributorId=" + contributorId : "username=" + username;
+        step("buildEligibilityRequest");
+        var request = HttpRequest.newBuilder(contributor.resolve("/internal/v1/contributors/eligibility?" + query))
+                .header("X-Internal-API-Key", contributorKey).header("X-Request-ID", requestId)
+                .timeout(timeout(deadline, 5)).build();
+        step("send");
+        var response = send(request);
+        logger.atInfo().addKeyValue("layer", "client").addKeyValue("operation", "createOrder")
+                    .addKeyValue("step", "received").addKeyValue("status", response.statusCode()).log("order_step");
+        if (response.statusCode() == 404) {
+            step("upstreamFailure");
+            throw new CreationFailure(CreationFailure.Reason.CONTRIBUTOR_NOT_FOUND);
+        }
+        step("validateEligibility");
+        ApiResponse<Eligibility> envelope = decode(response, new TypeReference<>() {});
+        var result = envelope.data();
+        if (response.statusCode() != 200 || !"CONTRIBUTOR_ELIGIBILITY_FETCHED".equals(envelope.code())
+                || result.contributorId() == null || result.username() == null || !result.username().matches("[a-z0-9]{7,20}")
+                || (username != null && !username.equals(result.username()))
+                || (contributorId != null && !contributorId.equals(result.contributorId()))
+                || !consistentEligibility(result)
+                || result.fullName() == null || result.fullName().isBlank()) {
+            step("upstreamFailure");
+            throw new CreationFailure(CreationFailure.Reason.INVALID_RESPONSE);
+        }
+        step("responseAccepted");
+        return result;
+    }
+
+    private boolean consistentEligibility(Eligibility result) {
+        if (result.eligible()) return result.paymentAccountId() != null && result.reason() == null;
+        return result.paymentAccountId() == null && result.reason() != null && REASONS.contains(result.reason());
+    }
+
+    @Override
+    public Payment createPayment(OrderStore.CreatedOrder order, String requestId, Deadline deadline) {
+        step("buildPaymentRequest");
+        var snapshot = order.snapshot();
+        var price = snapshot.pricing();
+        var pricing = new PaymentPricing(price.priceInPaise(), snapshot.commissionAmountInPaise(),
+                snapshot.contributorEntitlementInPaise(), price.estimatedGatewayFeeInPaise(),
+                price.estimatedGatewayTaxInPaise(), price.totalPayableInPaise(), price.currency());
+        var body = new PaymentRequest(order.orderId(), order.contributorId(), order.paymentAccountId(),
+                pricing, snapshot.expiresAt());
+        var request = HttpRequest.newBuilder(payment.resolve("/internal/v1/payments/orders"))
+                .header("X-Internal-API-Key", paymentKey).header("X-Request-ID", requestId)
+                .header("Idempotency-Key", order.orderId().toString()).header("Content-Type", "application/json")
+                .timeout(timeout(deadline, 15)).POST(HttpRequest.BodyPublishers.ofByteArray(mapper.writeValueAsBytes(body)))
+                .build();
+        step("send");
+        var response = send(request);
+        logger.atInfo().addKeyValue("layer", "client").addKeyValue("operation", "createOrder")
+                    .addKeyValue("step", "received").addKeyValue("status", response.statusCode()).log("order_step");
+        step("validatePayment");
+        ApiResponse<Payment> envelope = decode(response, new TypeReference<>() {});
+        Payment result = envelope.data();
+        if (!order.orderId().equals(result.orderId()) || result.paymentOrderId() == null || result.paymentRevision() <= 0) {
+            step("upstreamFailure");
+            throw new CreationFailure(CreationFailure.Reason.INVALID_RESPONSE);
+        }
+        if (response.statusCode() == 202 && "PAYMENT_ORDER_PROCESSING".equals(envelope.code())
+                && "UNKNOWN".equals(result.status()) && result.checkout() == null) {
+            step("responseAccepted");
+            return result;
+        }
+        if (response.statusCode() != 201 || !"PAYMENT_ORDER_CREATED".equals(envelope.code())
+                || !"CREATED".equals(result.status())) {
+            step("upstreamFailure");
+            throw new CreationFailure(CreationFailure.Reason.INVALID_RESPONSE);
+        }
+        step("validateCheckout");
+        var checkout = result.checkout();
+        if (checkout != null && (!"RAZORPAY".equals(checkout.provider()) || !"INR".equals(checkout.currency())
+                || checkout.amountInPaise() != price.totalPayableInPaise() || checkout.keyId() == null
+                || !checkout.keyId().matches("rzp_test_[A-Za-z0-9]+") || checkout.providerOrderId() == null
+                || !checkout.providerOrderId().matches("order_[A-Za-z0-9]{1,94}"))) {
+            step("upstreamFailure");
+            throw new CreationFailure(CreationFailure.Reason.INVALID_RESPONSE);
+        }
+        step("responseAccepted");
+        return result;
+    }
+
+    private Duration timeout(Deadline deadline, int seconds) {
+        var remaining = deadline.remaining();
+        var limit = Duration.ofSeconds(seconds);
+        return remaining.compareTo(limit) < 0 ? remaining : limit;
+    }
+
+    private HttpResponse<byte[]> send(HttpRequest request) {
+        try {
+            return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (HttpTimeoutException timeout) {
+            step("upstreamFailure");
+            throw new CreationFailure(CreationFailure.Reason.TIMEOUT);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            step("upstreamFailure");
+            throw new CreationFailure(CreationFailure.Reason.UNAVAILABLE);
+        } catch (IOException unavailable) {
+            step("upstreamFailure");
+            throw new CreationFailure(CreationFailure.Reason.UNAVAILABLE);
+        }
+    }
+
+    private <T> ApiResponse<T> decode(HttpResponse<byte[]> response, TypeReference<ApiResponse<T>> type) {
+        if (response.statusCode() == 429 || response.statusCode() == 503) {
+            step("upstreamFailure");
+            throw new CreationFailure(CreationFailure.Reason.UNAVAILABLE);
+        }
+        if (response.statusCode() == 504) {
+            step("upstreamFailure");
+            throw new CreationFailure(CreationFailure.Reason.TIMEOUT);
+        }
+        String media = response.headers().firstValue("Content-Type").orElse("").split(";", 2)[0].strip();
+        if (!"application/json".equalsIgnoreCase(media)) {
+            step("upstreamFailure");
+            throw new CreationFailure(CreationFailure.Reason.INVALID_RESPONSE);
+        }
+        try {
+            ApiResponse<T> envelope = mapper.readValue(response.body(), type);
+            if (envelope == null || !envelope.success() || envelope.errors() == null || !envelope.errors().isEmpty()
+                    || envelope.data() == null || envelope.timestamp() == null || envelope.message() == null
+                    || envelope.message().isBlank() || envelope.requestId() == null || envelope.requestId().isBlank()) {
+                step("upstreamFailure");
+                throw new CreationFailure(CreationFailure.Reason.INVALID_RESPONSE);
+            }
+            return envelope;
+        } catch (JacksonException invalid) {
+            step("upstreamFailure");
+            throw new CreationFailure(CreationFailure.Reason.INVALID_RESPONSE);
+        }
+    }
+}

@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: contributor-service
+  jpa:
+    hibernate:
+      ddl-auto: validate
+server:
+  address: 127.0.0.1
+  port: 8081
+logging:
+  level:
+    in.byw.contributor: ${CONTRIBUTOR_LOG_LEVEL:INFO}
+  structured:
+    format:
+      console: logstash
+management:
+  server:
+    address: 127.0.0.1
+    port: ${CONTRIBUTOR_MANAGEMENT_PORT:9081}
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never

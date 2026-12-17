@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: order-service
+  jpa:
+    hibernate:
+      ddl-auto: validate
+server:
+  address: 127.0.0.1
+  port: 8082
+
+logging:
+  structured:
+    format:
+      console: logstash
+  level:
+    in.byw.order: ${ORDER_LOG_LEVEL:INFO}
+
+management:
+  server:
+    address: 127.0.0.1
+    port: ${ORDER_MANAGEMENT_PORT:9082}
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+  endpoint:
+    health:
+      show-details: never

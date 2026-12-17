@@ -1,0 +1,28 @@
+spring:
+  session:
+    store-type: jdbc
+    timeout: 24h
+    jdbc:
+      initialize-schema: never
+  datasource:
+    url: ${CONTRIBUTOR_DB_URL}
+    username: contributor_runtime
+    password: ${CONTRIBUTOR_DB_PASSWORD}
+    hikari:
+      connection-timeout: 2000
+      connection-init-sql: "SET statement_timeout = '3s'; SET lock_timeout = '2s'"
+  sql:
+    init:
+      mode: never
+server:
+  servlet:
+    session:
+      cookie:
+        name: SESSION
+        http-only: true
+        secure: true
+        same-site: lax
+        path: /
+logging:
+  level:
+    in.byw.contributor: ${CONTRIBUTOR_LOG_LEVEL:DEBUG}

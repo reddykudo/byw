@@ -1,0 +1,62 @@
+.public-page {min-height:100vh;background:#f5f7f4;color:#182e25;padding:0 20px 64px;font:15px/1.5 "DM Sans",system-ui,sans-serif}
+.public-page header,.public-layout {max-width:990px;margin:auto}
+.public-page header {padding:24px 0 30px}
+.public-logo {font:bold 34px/1 system-ui;letter-spacing:-2px;color:#14583e}
+.public-logo span {color:#dd8243}
+.public-layout {display:grid;grid-template-columns: minmax(0, .82fr) minmax(0,1.18fr);align-items:start;gap:28px}
+.public-card {background:white;border:1px solid #dfe6df;border-radius:24px;overflow:hidden;box-shadow:0 6px 26px #183d2807}
+.public-state {padding:48px 16px;text-align:center}
+.public-page :is(h1,h2) {font-size:clamp(23px,3vw,28px);line-height:1.2;letter-spacing:-1px;margin:0;color:inherit}
+.public-identity {text-align:center;padding-bottom:32px;overflow-wrap:anywhere}
+.public-cover {width:100%;height:156px;display:block}
+.public-avatar {position:relative;display:grid;place-items:center;width:108px;aspect-ratio:1;margin:-57px auto 18px;border:5px solid white;border-radius:50%;overflow:hidden;background:#e4f3eb;font-size:32px;font-weight:700;color:var(--green)}
+.public-avatar img {width:100%;height:100%;object-fit:cover}
+.public-identity h1 {padding:0 16px}
+.public-handle {margin:5px 0 14px;color:#5c7068}
+.public-category {font-size:12px;font-weight:650;padding:6px 12px;background:#e7f4ec;border-radius:16px;color:#166343}
+.public-bio {white-space:pre-wrap;margin:24px 28px 0;color:#42554b}
+.public-links {display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin:24px 24px 0}
+.public-links:empty {display:none}
+.public-links a,.public-page button {border-radius:12px;border:1px solid #d3dfd7;color:var(--green);font-size:14px;font-weight:650;background:white;padding:9px 16px}
+.public-links a:hover,.public-page button:enabled:hover {background:#edf6ef}
+.public-gift {padding:32px}
+.public-gift h2 {margin-bottom:22px}
+.public-page fieldset {border:none;padding:0;margin:0;min-width:0}
+.public-page legend {padding:0;margin-bottom:14px;font-size:16px;font-weight:650}
+.public-page legend span {font-size:12px;color:#60736b;font-weight:400;margin-left:5px}
+.public-items {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:10px}
+.public-items label {position:relative;cursor:pointer;min-width:0}
+.public-items input {position:absolute;opacity:0;width:1px;height:1px}
+.public-tile {display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fcfcfa;height:100%;padding:14px 6px;border:1px solid #dce3de;border-radius:15px;font-size:14px;font-weight:500;color:#52675d;overflow-wrap:anywhere;text-align:center}
+.public-tile span {font-size:31px;line-height:1.3}
+.public-tile strong {font-size:15px;color:#1e342a;margin:5px 0 2px;max-width:100%}
+.public-items input:checked + span {border-color:#126a4b;background:#eaf6ef;box-shadow:inset 0 0 0 1px #126a4b}
+.public-items label:hover .public-tile {border-color:#126a4b}
+.public-items input:focus-visible + span,.public-page :focus-visible {outline:3px solid #458967;outline-offset:3px}
+.public-page .public-details {margin:24px 0;border-top:1px solid #e4e9e4}
+.public-details legend {float:left;width:100%;padding-top:20px}
+.public-fields {clear:both;display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
+.public-details label {font:600 13px/1.5 system-ui;color:#314439}
+.public-details input:not([type=checkbox]),.public-details textarea {display:block;width:100%;margin:6px 0 0;padding:11px 12px;border-radius:10px;border:1px solid #d6dfd8;font:400 14px/1.5 system-ui;color:#183d28;resize:vertical;background:#fff}
+.public-count {float:right;font-size:12px;color:#63726b;font-weight:400}
+.public-details .public-check {display:flex;align-items:flex-start;gap:9px;margin-top:16px;font-weight:500}
+.public-check input {width:17px;height:17px;flex-shrink:0;accent-color:var(--green);margin:2px 0 0}
+.public-hint,.public-note {margin:4px 0 0 26px;font-size:12px;color:#586b60}
+.public-note {text-align:center;margin:8px 0 0}
+.public-price {padding:15px 18px;background:#f5f8f5;border-radius:12px;font-size:14px}
+.public-price div {display:flex;justify-content:space-between;margin:5px 0}
+.public-price div:last-child {border-top:1px solid #d7dfd9;margin-top:12px;padding-top:10px;font-weight:bold;font-size:17px}
+.public-page .public-next {background:var(--green);color:white;width:100%;padding:14px;border:none;font-size:16px}
+.public-page [role=alert] {color:#963a26;font-size:13px}
+@media(max-width:760px){
+ .public-page {padding:0 12px 32px}
+ .public-page header,.public-layout {max-width:520px}
+ .public-page header {padding:16px 6px}
+ .public-layout {grid-template-columns:100%;gap:16px}
+ .public-cover {height:112px}
+ .public-gift {padding:22px 18px}
+ .public-avatar {width:90px;margin:-48px auto 12px}
+ .public-fields {grid-template-columns:1fr}
+ .public-items {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .public-details input:not([type=checkbox]),.public-details textarea {font-size:16px}
+}

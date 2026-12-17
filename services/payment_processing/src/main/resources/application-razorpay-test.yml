@@ -1,0 +1,5 @@
+spring:
+  config:
+    activate:
+      on-profile: sandbox
+    import: optional:file:./.env.razorpay-test.properties

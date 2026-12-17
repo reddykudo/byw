@@ -1,0 +1,11 @@
+package in.byw.order.creation.application;
+
+public interface CreationEvents {
+    enum Step {
+        RESERVE_KEY, DUPLICATE, CHECK_ELIGIBILITY, REFRESH_PRICE, COMPARE_PRICE, PRICE_CHANGED,
+        RECHECK_ACCOUNT, ACCOUNT_UNAVAILABLE, PROTECT_DETAILS, CREATE_ORDER, ORDER_COMMITTED, REQUEST_PAYMENT, FINALIZE_ORDER,
+        PROCESSING, COMPLETED, REJECT_RESERVATION
+    }
+
+    void record(Step step);
+}

@@ -1,0 +1,9 @@
+spring:
+  application:
+    name: payment-service
+  jpa:
+    hibernate:
+      ddl-auto: validate
+server:
+  address: 127.0.0.1
+  port: 8083

@@ -1,0 +1,17 @@
+INSERT INTO contributor_categories (id, code, name) VALUES
+    ('8749f3d8-59d0-4f18-8e22-82f4fbd621df', 'ARTS', 'Arts'),
+    ('fa45d635-0f2b-404a-b390-29da19b86d8b', 'EDUCATION', 'Education'),
+    ('358d2de2-8372-42b1-9321-df07df92f2ce', 'ENTERTAINMENT', 'Entertainment'),
+    ('51da37ec-210a-43c0-87c6-757d62fa4643', 'FITNESS', 'Fitness'),
+    ('9c1925f8-bde0-4d34-ace3-9c238f7ce1e6', 'FOOD', 'Food'),
+    ('5186554b-5ac6-4283-922b-aeb799f1120b', 'GAMING', 'Gaming'),
+    ('226ca419-516b-498b-a8e4-f076424415ef', 'LITERATURE', 'Literature'),
+    ('85162cde-1067-438a-a07e-15f47f04cc7a', 'MUSIC', 'Music'),
+    ('ac206321-21ad-4d47-ba90-097818b05583', 'NATURE', 'Nature'),
+    ('cd1732e4-03f7-411e-a076-514af36122f4', 'PHOTOGRAPHY', 'Photography'),
+    ('58a3a4fd-f91a-422e-a933-bf1f866864df', 'SCIENCE', 'Science'),
+    ('796da3b4-9603-4f44-9275-e0fde5ad0f6d', 'SOCIAL_SERVICE', 'Social Service'),
+    ('c13b7b5f-489f-471e-98af-0010c1e4c9b5', 'SPORTS', 'Sports'),
+    ('42b13a8f-fe35-498f-97d1-9d3f17d60398', 'TECHNOLOGY', 'Technology'),
+    ('0fb88b08-bd84-4c64-ba3e-93ce680458f5', 'TRAVEL', 'Travel'),
+    ('1e2948d5-c7f0-4ee5-9ea6-56be4518a567', 'OTHERS', 'Others');
