@@ -1,5 +1,6 @@
 package in.byw.contributor.history.adapter.http;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import in.byw.contributor.application.RequestDeadline;
 import in.byw.contributor.history.application.PaymentHistory;
 import java.net.URI;
@@ -17,6 +18,17 @@ import tools.jackson.databind.json.JsonMapper;
 class PaymentHistoryClient implements PaymentHistory {
     private record BatchRequest(List<UUID> orderIds) {}
 
+    // Keep optional envelope metadata independent of mandatory financial fields.
+    private interface Amounts {
+        @JsonProperty(required = true) long grossAppreciationInPaise();
+        @JsonProperty(required = true) long platformCommissionInPaise();
+        @JsonProperty(required = true) long netEarningsInPaise();
+    }
+
+    private interface Totals extends Amounts {
+        @JsonProperty(required = true) long transactionCount();
+    }
+
     private final HistoryTransport transport;
     private final URI paymentBaseUrl;
 
@@ -26,7 +38,10 @@ class PaymentHistoryClient implements PaymentHistory {
                 || paymentBaseUrl.getUserInfo() != null) {
             throw new IllegalStateException("Invalid Payment client configuration");
         }
-        this.transport = new HistoryTransport(mapper, callerKey);
+        var financialMapper = mapper.rebuild()
+                .addMixIn(FinancialTransaction.class, Amounts.class)
+                .addMixIn(DashboardSummary.class, Totals.class).build();
+        this.transport = new HistoryTransport(financialMapper, callerKey);
         this.paymentBaseUrl = paymentBaseUrl;
     }
 

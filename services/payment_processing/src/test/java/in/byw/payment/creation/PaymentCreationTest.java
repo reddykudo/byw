@@ -8,7 +8,7 @@ import java.util.UUID;
 import in.byw.payment.api.RequestDeadline;
 import in.byw.payment.provider.PaymentProvider;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
+import in.byw.payment.application.PaymentFailure;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -22,7 +22,7 @@ class PaymentCreationTest {
     private final RequestDeadline deadline = new RequestDeadline(Duration.ofSeconds(15));
     private final UUID order = UUID.randomUUID();
     private final PaymentOrderRequest.Pricing price = new PaymentOrderRequest.Pricing(10000, 1000, 9000, 205, 37, 10242, "INR");
-    private final PaymentOrderRequest request = new PaymentOrderRequest(order, UUID.randomUUID(), price, now.plusSeconds(1800));
+    private final PaymentOrderRequest request = new PaymentOrderRequest(order, UUID.randomUUID(), UUID.randomUUID(), price, now.plusSeconds(1800));
     private final PaymentCreationRepository.Claim claim = new PaymentCreationRepository.Claim(UUID.randomUUID(), 1);
 
     @Test
@@ -36,7 +36,7 @@ class PaymentCreationTest {
         assertEquals("order_fixture", result.checkout().providerOrderId());
         var sequence = inOrder(repository, provider);
         sequence.verify(repository).reserveAndClaim(request, "request");
-        sequence.verify(provider).createOrder(any(), same(deadline));
+        sequence.verify(provider).createOrder(eq(new PaymentProvider.OrderRequest(order, 10242, "INR")), same(deadline));
         sequence.verify(repository).finish(claim, "order_fixture", "request");
     }
 
@@ -62,9 +62,9 @@ class PaymentCreationTest {
 
     @Test
     void rejectsWrongKeyDeadlineEqualityAndNonTestCredentials() {
-        assertThrows(ResponseStatusException.class, () -> service.create(request, UUID.randomUUID(), "request", deadline));
-        var expired = new PaymentOrderRequest(order, request.contributorId(), price, now);
-        assertThrows(ResponseStatusException.class, () -> service.create(expired, order, "request", deadline));
+        assertThrows(PaymentFailure.class, () -> service.create(request, UUID.randomUUID(), "request", deadline));
+        var expired = new PaymentOrderRequest(order, request.contributorId(), request.paymentAccountId(), price, now);
+        assertThrows(PaymentFailure.class, () -> service.create(expired, order, "request", deadline));
         assertThrows(IllegalStateException.class, () -> new PaymentCreationService(repository, provider, clock, "invalid"));
         verifyNoInteractions(repository, provider);
     }

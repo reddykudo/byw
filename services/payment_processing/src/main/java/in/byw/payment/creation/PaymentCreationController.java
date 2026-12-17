@@ -34,6 +34,9 @@ class PaymentCreationController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         var result = service.create(body, key, (String) request.getAttribute("X-Request-ID"), RequestDeadline.from(request));
+        org.slf4j.LoggerFactory.getLogger(PaymentCreationController.class).atInfo()
+                .addKeyValue("status", result.status()).addKeyValue("checkoutAvailable", result.checkout() != null)
+                .log("payment_order_reserved");
         if (result.status().equals("UNKNOWN")) {
             return ResponseEntity.accepted().body(responses.success("PAYMENT_ORDER_PROCESSING", "Payment processing.", result));
         }

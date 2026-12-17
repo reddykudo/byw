@@ -35,7 +35,15 @@ class RequestIdFilter extends OncePerRequestFilter {
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("X-Content-Type-Options", "nosniff");
         try (var ignored = MDC.putCloseable("requestId", requestId)) {
-            chain.doFilter(request, response);
+            long started = System.nanoTime();
+            try {
+                chain.doFilter(request, response);
+            } finally {
+                org.slf4j.LoggerFactory.getLogger(RequestIdFilter.class).atInfo()
+                        .addKeyValue("status", response.getStatus())
+                        .addKeyValue("durationNanos", System.nanoTime() - started)
+                        .log("payment_request_finished");
+            }
         }
     }
 

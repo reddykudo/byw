@@ -45,7 +45,9 @@ export default {
 
     const requestId = crypto.randomUUID();
     const order = orderMethods(url.pathname);
-    const allowed = order ?? contributorMethods(url.pathname);
+    const webhook = url.pathname === "/api/v1/webhooks/razorpay";
+    const payment = webhook || url.pathname === "/api/v1/payments/verify";
+    const allowed = payment ? "POST" : order ?? contributorMethods(url.pathname);
     if (!allowed) return error(404, "NOT_FOUND", "Route not found.", requestId);
     if (!allowed.split(", ").includes(request.method)) {
       return error(405, "METHOD_NOT_ALLOWED", "Method not allowed.", requestId, { Allow: allowed });
@@ -58,12 +60,16 @@ export default {
     // Never relay client-supplied internal credentials, forwarding headers or request IDs.
     const headers = new Headers({ Accept: "application/json", "X-Request-ID": requestId });
     if (request.headers.has("Content-Type")) headers.set("Content-Type", request.headers.get("Content-Type"));
-    if (order) {
+    if (webhook) {
+      for (const name of ["X-Razorpay-Signature", "X-Razorpay-Event-Id"]) {
+        if (request.headers.has(name)) headers.set(name, request.headers.get(name));
+      }
+    } else if (order) {
       const key = request.headers.get("Idempotency-Key");
       if (key && (url.pathname === "/api/v1/orders" || url.pathname.endsWith("/retry"))) {
         headers.set("Idempotency-Key", key);
       }
-    } else if (!url.pathname.startsWith("/api/v1/public/")) {
+    } else if (!payment && !url.pathname.startsWith("/api/v1/public/")) {
       const token = request.headers.get("X-CSRF-TOKEN");
       if (token) headers.set("X-CSRF-TOKEN", token);
       const session = request.headers.get("Cookie")?.split(";").map(part => part.trim())
@@ -71,20 +77,20 @@ export default {
       if (session) headers.set("Cookie", session);
     }
 
-    const service = order ? "Order" : "Contributor";
-    const binding = order ? env.ORDER : env.CONTRIBUTOR;
+    const service = payment ? "Payment" : order ? "Order" : "Contributor";
+    const binding = payment ? env.PAYMENT : order ? env.ORDER : env.CONTRIBUTOR;
     if (!binding) return error(503, "SERVICE_UNAVAILABLE", service + " service unavailable.", requestId);
     try {
-      const base = order ? "http://127.0.0.1:8082" : "http://127.0.0.1:8081";
+      const base = payment ? "http://127.0.0.1:8083" : order ? "http://127.0.0.1:8082" : "http://127.0.0.1:8081";
       const upstream = await binding.fetch(new Request(base + url.pathname + url.search, {
         method: request.method, headers, body: request.body, duplex: "half", redirect: "manual",
       }));
       if (upstream.status >= 300 && upstream.status < 400 ||
-          !/^application\/json(?:;|$)/i.test(upstream.headers.get("Content-Type") || "")) {
+          !(webhook && upstream.status === 200) && !/^application\/json(?:;|$)/i.test(upstream.headers.get("Content-Type") || "")) {
         return error(502, "INVALID_UPSTREAM_RESPONSE", service + " service unavailable.", requestId);
       }
       const response = new Response(upstream.body, upstream);
-      if (order) response.headers.delete("Set-Cookie");
+      if (order || payment) response.headers.delete("Set-Cookie");
       response.headers.set("Cache-Control", "no-store");
       response.headers.set("X-Content-Type-Options", "nosniff");
       return response;

@@ -58,6 +58,44 @@ class ContributorHistoryServiceTest {
         assertEquals(90, service.dashboard(contributorId, "request", deadline).currentMonth().netEarningsInPaise());
     }
 
+    @Test
+    void signedAdjustmentsPreserveOrderAmountAndPageOrder() {
+        UUID second = UUID.randomUUID();
+        var page = new OrderHistory.TransactionPage(List.of(order(orderId,null),order(second,null)),
+                new OrderHistory.Pagination(20,false,null));
+        when(orders.list(contributorId,20,null,"request",deadline)).thenReturn(page);
+        var adjusted = new PaymentHistory.FinancialTransaction(orderId,-50,0,-50);
+        var unchanged = new PaymentHistory.FinancialTransaction(second,100,10,90);
+        when(payments.batch(contributorId,List.of(orderId,second),"request",deadline))
+                .thenReturn(new PaymentHistory.BatchSummary("INR",List.of(unchanged,adjusted)));
+        var rows = service.transactions(contributorId,20,null,"request",deadline).transactions();
+        assertEquals(orderId,rows.getFirst().orderId());
+        assertEquals(100,rows.getFirst().appreciation().amountInPaise());
+        assertEquals(-50,rows.getFirst().financials().netEarningsInPaise());
+        assertEquals(second,rows.getLast().orderId());
+        when(orders.detail(contributorId,orderId,"request",deadline)).thenReturn(order(orderId,null));
+        when(payments.batch(contributorId,List.of(orderId),"request",deadline))
+                .thenReturn(new PaymentHistory.BatchSummary("INR",List.of(adjusted)));
+        assertEquals(rows.getFirst(),service.transaction(contributorId,orderId,"request",deadline));
+    }
+
+    @Test
+    void rejectsMissingExtraDuplicateAndUnbalancedEarnings() {
+        when(orders.detail(contributorId,orderId,"request",deadline)).thenReturn(order(orderId,null));
+        var row = new PaymentHistory.FinancialTransaction(orderId,100,10,90);
+        var other = new PaymentHistory.FinancialTransaction(UUID.randomUUID(),100,10,90);
+        var unbalanced = new PaymentHistory.FinancialTransaction(orderId,100,10,99);
+        for (var invalid : List.of(new PaymentHistory.BatchSummary("INR",List.of()),
+                new PaymentHistory.BatchSummary("INR",List.of(row,row)),
+                new PaymentHistory.BatchSummary("INR",List.of(other)),
+                new PaymentHistory.BatchSummary("INR",List.of(row,other)),
+                new PaymentHistory.BatchSummary("USD",List.of(row)),
+                new PaymentHistory.BatchSummary("INR",List.of(unbalanced)))) {
+            when(payments.batch(contributorId,List.of(orderId),"request",deadline)).thenReturn(invalid);
+            assertThrows(InvalidHistory.class, () -> service.transaction(contributorId,orderId,"request",deadline));
+        }
+    }
+
     private OrderHistory.OrderTransaction order(UUID id, String name) {
         return new OrderHistory.OrderTransaction(id, new OrderHistory.Appreciation("Coffee", 100),
                 new OrderHistory.Appreciator(name, null, null, true), "SUCCESSFUL", now, now);

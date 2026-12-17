@@ -1,5 +1,9 @@
 package in.byw.payment.webhook;
 
+import in.byw.payment.attempt.PaymentEvidenceWriter;
+
+import in.byw.payment.attempt.EvidenceFailure.MissingEventTime;
+
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Optional;
@@ -16,17 +20,18 @@ import static org.mockito.Mockito.*;
 class WebhookWorkerTest {
     private final WebhookJobs jobs = mock(WebhookJobs.class);
     private final PaymentProvider provider = mock(PaymentProvider.class);
-    private final WebhookEvidenceHandler handler = mock(WebhookEvidenceHandler.class);
+    private final PaymentEvidenceWriter handler = mock(PaymentEvidenceWriter.class);
+    private final WebhookTiming untimed = new WebhookTiming("captured", 10242, "INR", null, java.time.Instant.EPOCH);
     private final WebhookJobs.Claim claim = new WebhookJobs.Claim(UUID.randomUUID(), 3, 2,
-            "fixture", "order_fixture", "pay_fixture", "payment.captured", -1);
+            "fixture", "order_fixture", "pay_fixture", "payment.captured", -1, untimed);
     private final PaymentProvider.ProviderOrder order = new PaymentProvider.ProviderOrder(
             "order_fixture", UUID.randomUUID(), 10242, "INR");
     private final PaymentProvider.PaymentEvidence capture = new PaymentProvider.PaymentEvidence(
             "pay_fixture", "order_fixture", 10242, "INR", PaymentStatus.CAPTURED, null);
 
     @SuppressWarnings("unchecked")
-    private WebhookWorker worker(WebhookEvidenceHandler consumer) {
-        ObjectProvider<WebhookEvidenceHandler> handlers = mock(ObjectProvider.class);
+    private WebhookWorker worker(PaymentEvidenceWriter consumer) {
+        ObjectProvider<PaymentEvidenceWriter> handlers = mock(ObjectProvider.class);
         when(handlers.getIfAvailable()).thenReturn(consumer);
         return new WebhookWorker(jobs, provider, handlers);
     }
@@ -108,7 +113,7 @@ class WebhookWorkerTest {
 
     @Test
     void failedNotificationAllowsNewerVerifiedAuthorization() throws SQLException {
-        var earlier = new WebhookJobs.Claim(claim.id(), 3, 2, "fixture", "order_fixture", "pay_fixture", "payment.failed", -1);
+        var earlier = new WebhookJobs.Claim(claim.id(), 3, 2, "fixture", "order_fixture", "pay_fixture", "payment.failed", -1, untimed);
         var authorization = new PaymentProvider.PaymentEvidence("pay_fixture", "order_fixture", 10242, "INR",
                 PaymentStatus.AUTHORIZED, null);
         when(jobs.claim()).thenReturn(Optional.of(earlier));
@@ -124,7 +129,7 @@ class WebhookWorkerTest {
         when(jobs.claim()).thenReturn(Optional.of(claim));
         when(provider.fetchPayment(anyString(), any())).thenReturn(capture);
         when(provider.fetchOrder(anyString(), any())).thenReturn(order);
-        when(jobs.complete(claim, order, capture, handler)).thenThrow(new WebhookEvidenceHandler.MissingEventTime());
+        when(jobs.complete(claim, order, capture, handler)).thenThrow(new MissingEventTime());
         worker(handler).poll();
         verify(jobs).retry(claim, WebhookJobs.Failure.MISSING_EVENT_TIME);
         assertNull(MDC.get("requestId"));

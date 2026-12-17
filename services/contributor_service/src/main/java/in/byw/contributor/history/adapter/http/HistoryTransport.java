@@ -49,7 +49,11 @@ final class HistoryTransport {
                 .addKeyValue("step", "received").addKeyValue("status", response.statusCode())
                 .log("upstream_response_received");
         deadline.remaining();
-        if (response.statusCode() == 404) throw new ContributorFailure.NotFound();
+        if (response.statusCode() == 404) {
+            if ("TRANSACTION_FETCHED".equals(expectedCode)) throw new ContributorFailure.NotFound();
+            // Order already confirmed ownership. A missing ledger row is inconsistent upstream data.
+            throw new InvalidHistory();
+        }
         if (response.statusCode() == 429 || response.statusCode() == 503) throw new ContributorFailure.Unavailable();
         if (response.statusCode() == 504) throw new ContributorFailure.DeadlineExceeded();
         if (response.statusCode() != 200) throw new InvalidHistory();

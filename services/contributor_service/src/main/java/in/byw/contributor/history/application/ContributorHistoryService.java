@@ -170,7 +170,8 @@ public class ContributorHistoryService {
 
     private static Transaction project(OrderHistory.OrderTransaction order,
                                        PaymentHistory.FinancialTransaction money) {
-        if (money == null || money.grossAppreciationInPaise() != order.appreciation().amountInPaise()) {
+        // The original appreciation stays fixed while signed ledger adjustments can change gross earnings.
+        if (money == null) {
             throw new InvalidHistory();
         }
         return new Transaction(order.orderId(), order.appreciation(), new Financials(

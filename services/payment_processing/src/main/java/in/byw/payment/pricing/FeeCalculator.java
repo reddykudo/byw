@@ -2,16 +2,12 @@ package in.byw.payment.pricing;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
 
-@Service
 public class FeeCalculator {
     private final int feeBasisPoints;
     private final int taxBasisPoints;
 
-    public FeeCalculator(@Value("${GATEWAY_FEE_BPS:-1}") int feeBasisPoints,
-                         @Value("${GATEWAY_TAX_BPS:-1}") int taxBasisPoints) {
+    public FeeCalculator(int feeBasisPoints, int taxBasisPoints) {
         this.feeBasisPoints = feeBasisPoints;
         this.taxBasisPoints = taxBasisPoints;
     }

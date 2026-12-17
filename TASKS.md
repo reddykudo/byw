@@ -51,12 +51,12 @@ Gate: exact paise arithmetic, no writes on preview, changed price cases tested.
 Gate: one aggregate per order, no network in tx, no blind provider recreation.
 
 ## M05 — Verified capture and events
-- [ ] T029 Checkout verification endpoint and signature tests.
-- [ ] T030 Raw webhook verification and durable inbox.
-- [ ] T031 Worker claim/lease/version fencing and provider evidence fetch.
+- [x] T029 Checkout verification endpoint and signature tests.
+- [x] T030 Raw webhook verification and durable inbox.
+- [x] T031 Worker claim/lease/version fencing and provider evidence fetch.
 - [ ] T032 Payment attempt state machine and accepted capture transaction.
 - [ ] T033 Immutable financial ledger, unexpected capture and fee adjustment handling.
-- [ ] T034 Atomic payment revision/event/outbox and durable delivery worker.
+- [x] T034 Atomic payment revision/event/outbox and durable delivery worker.
 - [x] T035 OAPI09 strict event DTOs and canonical fingerprint golden vectors.
 - [x] T036 OAPI09 association/snapshot/revision validation and recovery outside tx.
 - [x] T037 OAPI09 atomic state/job/audit/dedup commit, late success and rollback tests.
@@ -64,7 +64,7 @@ Gate: one aggregate per order, no network in tx, no blind provider recreation.
 Gate: callback/webhook races, duplicate events and capture conflicts pass; no duplicate entitlement.
 
 ## M06 — Status, retry and recovery
-- [ ] T038 Payment aggregate status and exact retry operation status.
+- [x] T038 Payment aggregate status and exact retry operation status.
 - [x] T039 OAPI04 read-only status/receipt and fail-closed checkout.
 - [ ] T040 Payment atomic retry authorization and processing unique index.
 - [x] T041 OAPI05 retry orchestration and same-key recovery.
@@ -76,8 +76,8 @@ Gate: lost responses, expiry races, no successful regression, no unsafe retry.
 ## M07 — History and notifications
 - [x] T044 OAPI07 cursor list and consent-first projection.
 - [x] T045 OAPI08 own transaction detail.
-- [ ] T046 Payment batch financial summary and dashboard summary.
-- [ ] T047 CAPI16/17/18 enrichment and exact ID/owner checks.
+- [x] T046 Payment batch financial summary and dashboard summary.
+- [x] T047 CAPI16/17/18 enrichment and exact ID/owner checks.
 - [ ] T048 WhatsApp worker with fake adapter, consent, unique job, safe retry/UNKNOWN.
 
 Gate: all consent combinations, no partial enrichment, signed ledger totals and notification dedup.
@@ -247,4 +247,48 @@ This entry supersedes earlier partial Order implementation notes. Checked items 
 - T043 remains shared. Order recovers reservations using version checks and logs escalation signals. Payment outbox/webhook recovery and external operator alert delivery are separate. T046/T047 financial summaries belong to Payment and Contributor per DETAILED_PROJECT_DOCS/api/payment/08_FINANCIAL_SUMMARIES.md. T048 notification delivery remains separate from atomic enqueue.
 - V5__order_recovery.sql adds processing retry uniqueness and recovery scan indexes. Flyway migrated and validated V1–V5 on a disposable PostgreSQL cluster. infra/check-order.sql passed as order_migration. History test identifiers now vary across runs to avoid fixture collisions.
 - Verification passed with Java 21 java.base-only core compilation, Maven offline clean verify (103 tests) and the sandbox clean package PostgreSQL suite (23 tests). Zero failures, errors or skips in the final runs. Packaged loopback checks returned health UP, missing order 404, unauthenticated payment event 401 and lifecycle metrics 200. Both scheduler scans ran.
-- OrderFlowIT used HTTP fixtures for Contributor and Payment. Real Payment still needs immutable paymentAccountId storage, aggregate status, retry authorization, exact retry lookup and event delivery. No live provider or settlement operation was run.
+- OrderFlowIT used HTTP fixtures for Contributor and Payment. Real Payment still needs aggregate status, retry authorization, exact retry lookup and event delivery. No live provider or settlement operation was run.
+
+## Payment account integration — 17 December 2026
+
+- T026 partial. The approved paymentAccountId amendment in md/CONTRIBUTOR_PAYMENT_ACCOUNT.md supersedes the original create example that omitted this required UUIDv4. Payment V6 and the existing internal create endpoint now preserve the immutable account supplied by Order. Duplicate requests cannot replace it. Historical nulls remain reconcilable.
+- Offline Maven clean verify passed 121 Payment tests. The sandbox integration run passed 11 with one opt-in Razorpay authentication test skipped. Flyway validated V6, the V5 upgrade retained a legacy row, missing references failed on insert and infra/check-payment.sql passed as payment_runtime. Contributor sandbox clean verify passed 105 tests on isolated PostgreSQL. No external payment calls.
+- End-to-end provider verification, status recovery, retry authorization and lookup, and event delivery remain open.
+
+## Razorpay Test Mode verification — 17 December 2026
+
+- LocalCredentialsIT and RazorpayAuthenticationIT passed, including HTTP 200 from the read-only orders API. This completes the previously skipped authentication check.
+- RazorpayOrderIT passed with a disposable V6 database. Payment created one unpaid INR 102.42 test order, retrieved matching provider evidence and an empty payment list, rejected a changed account with 409 and preserved the original account and one creation attempt. The test is opt-in because each execution creates a Test Mode order.
+- Provider checkout, payment capture and webhook delivery remain unverified.
+
+## Sandbox checkout, discovery and Order delivery — 17 December 2026
+
+- T029–T031 and T038 implemented in sandbox. Public verification requires a signed association, stored Order reference, independent provider evidence and an accepted capture. The webhook worker and discovery path share the ledger transaction. Status and exact retry lookup are scoped to Order. The public verify route and ingress requirements follow DETAILED_PROJECT_DOCS/api/payment/05_PUBLIC_CHECKOUT_VERIFICATION_PROPOSED.md and services/payment_processing/SANDBOX.md.
+- T034 implemented with fenced claims, immutable redelivery and acknowledgement validation. A wrong acknowledgement retried the same event in PaymentFlowIT. OrderPaymentIT ran the real Order and Payment HTTP services on separate migrated databases with Contributor and provider fixtures. No receipt before delivery, then a successful INR 102.42 receipt.
+- V7__payment_recovery.sql adds discovery scheduling, revision markers, timing holds and outbox indexes. Discovery resolves an ambiguous creation only after a unique matching receipt. No blind create. T032/T033/T040 remain provider-gated. The user selected pending when authoritative capture or failure time is absent. Do not substitute creation or observation time. Real provider reuse remains disabled by default. Checkout must stay private until timing, ingress and sandbox testing are resolved.
+- T051/T052 implemented for local sandbox testing. VITE_SANDBOX_CHECKOUT=true enables order creation, hosted test checkout, callback verification, status polling and explicit retry. The Worker allows only verification and signed webhook POSTs to the future PAYMENT binding. No public tunnel was configured. Reload recovery needs the order ID. A lost create body cannot be reconstructed from a key alone.
+- Final offline checks on disposable PostgreSQL passed Flyway migration and validation, 122 Payment unit/contract tests, 15 Payment integration tests, 23 Order integration tests and one separately enabled OrderPaymentIT. Three opt-ins were skipped in the general integration run (OrderPaymentIT ran separately, provider authentication and unpaid provider creation passed earlier and were not repeated). Both frontend builds and 11 Worker tests passed. A local Chromium check with simulated APIs, checkout script and receipt verified finalization and reload. No provider-backed paid checkout, external webhook delivery or live money movement was tested.
+
+## Contributor financial summaries — 17 December 2026
+
+- T046 and T047 implemented for sandbox. See DETAILED_PROJECT_DOCS/api/payment/08_FINANCIAL_SUMMARIES.md, CAPI16–18 and services/payment_processing/SANDBOX.md. V8__financial_summary_index.sql supports the two grouped ledger reads. No new public APIs or shared database access.
+- The previous Contributor projection required adjusted gross to equal the original appreciation. Signed adjustments in the Payment contract can change gross. Preserve the original Order snapshot separately and check exact ownership, ID sets, currency and overflow-safe gross = commission + entitlement. Apply adjustments to the original capture cohort pending live accounting confirmation.
+- Flyway applied and validated V1–V8. Offline Payment clean verify passed 122 tests. Sandbox integration passed 19 with three opt-in tests skipped in the general run. OrderPaymentIT passed separately using fixture provider evidence. Contributor sandbox clean verify passed 109 tests including FinancialHistoryIT against actual loopback Order and Payment jars. Verified owner totals, list and detail, anonymous projection, missing session, another owner's empty dashboard and generic detail 404. The first loopback attempt exposed missing Order privacy configuration in the test harness. The corrected isolated run passed. No live payment or deployment.
+
+- T057 partial, Payment. Added framework-independent creation, retry and summary boundaries, a java.base compile check, structured layer logs, loopback Actuator metrics and webhook/outbox gauges. Capture ledger source now reflects checkout, reconciliation or webhook evidence. Local verification used bash scripts/check-core.sh, offline Maven clean verify (123 passed), isolated PostgreSQL sandbox integration (19 passed, 3 opt-in skipped), separate OrderPaymentIT (1 passed with simulated provider) and Order regressions (23 passed). The two external Razorpay checks remain unrun. Alert routing and incident runbooks remain open. See services/payment_processing/SANDBOX.md.
+
+## Payment recovery and local incident checks
+
+- T032/T033/T040 sandbox follow-up to the payment state and financial acceptance contract. V9__payment_event_time_holds.sql prevents a verified failure from clearing another attempt's timing hold. Retained unidentified V7 holds for review. Failure events include unresolved holds. Retry requires the exact failed payment IDs and rechecks state under lock. The Razorpay adapter still lacks verified capture and failure times. Keep pending when absent and keep provider reuse disabled.
+- RecoveryService now compiles with java.base. DiscoveryRepository handles locking and the shared PaymentEvidenceWriter joins the existing transaction for webhook and discovery writes. Added the core compilation check to CI. T057 local triage instructions and read-only scripts/incident-check.sql are in services/payment_processing. External alert delivery remains open.
+- Verified on fresh disposable PostgreSQL with V1–V9 migration and validation, infra/check-payment.sql and the incident scan before and after test fixtures. Offline Maven clean verify passed 123 Payment tests. Sandbox integration passed 22 of 25 with three opt-ins skipped. OrderPaymentIT passed separately with a simulated provider and 23 Order regressions passed. Two external Razorpay tests were not run. PaymentFlowIT now isolates caller budgets per scenario after the expanded suite hit HTTP 429. Production rate limits are unchanged.
+
+- Payment sandbox follow-up, T027/T032/T057. RazorpayAuthenticationIT and RazorpayOrderIT passed in Test Mode using a fresh V9 database. One unpaid test order was created and fetched with an empty payment list. No external checkout, capture or webhook delivery was tested. Provider creation timestamps remain insufficient for terminal evidence. Offline RazorpayTestAdapterTest, WebhookReceiverTest and WebhookWorkerTest passed 32 tests. Local-only monitoring selected. Verified scripts/check-alerts.sh returns 0 for a clean database, 1 for a failed webhook fixture and 2 for an unavailable database. No external alert routing.
+
+## Payment event time amendment
+
+- T032/T033/T040. User approved option B for Payment. When the provider API omits terminal time, a signature-verified payment.captured or payment.failed envelope can supply the business timestamp after matching the payment and order through the API. This supersedes the exact-time-only hold for these confirmed events. The event time is distinct from the exact banking transition. See services/payment_processing/SANDBOX.md for source attribution, reporting implications and remaining holds. Original specs preserved.
+- Payment records eventCreatedAtSeconds in the sanitized inbox and timeSource in existing payment_events JSON. Complete discovery and explicit retry can reuse a verified persisted failure time only for the same failed payment IDs. No migration or public API change.
+- Java core compile and Flyway V1–V9 validation passed. Offline Maven verify passed 127 tests. Disposable PostgreSQL integration passed 23 with three opt-ins skipped. OrderPaymentIT passed separately and 23 Order regression tests passed. Local signed fixtures cover capture, failure and retry with untimed API responses. External Razorpay webhook delivery remains untested.
+
+- Hosted Test Mode checkout reached Razorpay through the BYW frontend and actual Order and Payment services, disposable PostgreSQL and a fixture Contributor eligibility endpoint. One simulated INR 102.42 payment reached CAPTURED through the demo bank. Callback returned HTTP 202. The database showed one creation attempt, one unresolved timing hold, zero inbox, ledger and outbox rows, and PAYMENT_PENDING in Order. External delivery and final receipt remain unverified. Added infra/sandbox/razorpay-relay.mjs for temporary, path-restricted local ingress. Public route checks returned 404 for root, 400 for unsigned POST and 503 with the webhook secret absent.

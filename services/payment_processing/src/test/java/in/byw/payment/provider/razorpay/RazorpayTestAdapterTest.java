@@ -53,6 +53,18 @@ class RazorpayTestAdapterTest {
     }
 
     @Test
+    void recoversOnlyAnExactUniqueReceipt() throws Exception {
+        String collection = "{\"entity\":\"collection\",\"count\":1,\"items\":[" + ORDER + "]}";
+        respond(200, collection);
+        assertTrue(adapter.findByReceipt(request.orderId(), deadline).matches(request));
+        assertThrows(PaymentProvider.EvidenceUnavailable.class,
+                () -> adapter.findByReceipt(UUID.randomUUID(), deadline));
+        respond(200, "{\"entity\":\"collection\",\"count\":2,\"items\":[" + ORDER + "," + ORDER + "]}");
+        assertThrows(PaymentProvider.EvidenceUnavailable.class,
+                () -> adapter.findByReceipt(request.orderId(), deadline));
+    }
+
+    @Test
     void createsOnlyOnFixedHttpsEndpoint() throws Exception {
         respond(200, ORDER);
         assertTrue(adapter.createOrder(request, deadline).matches(request));
@@ -91,6 +103,16 @@ class RazorpayTestAdapterTest {
         respond(200, "{\"entity\":\"collection\",\"count\":1,\"items\":[" + PAYMENT + "]}");
         assertEquals(List.of(payment), adapter.listOrderPayments("order_abc", deadline));
         assertThrows(PaymentProvider.EvidenceUnavailable.class, () -> adapter.listOrderPayments("order_other", deadline));
+    }
+
+    @Test
+    void paymentCreationIsNotFailureTime() throws Exception {
+        respond(200, PAYMENT.replace("\"captured\":true", "\"captured\":false")
+                .replace("\"status\":\"captured\"", "\"status\":\"failed\""));
+        var payment = adapter.fetchPayment("pay_abc", deadline);
+        assertEquals(PaymentProvider.PaymentStatus.FAILED, payment.status());
+        assertNull(payment.failedAt());
+        assertNull(payment.capturedAt());
     }
 
     @Test

@@ -1,6 +1,7 @@
 package in.byw.payment.api;
 
 import java.time.Duration;
+import in.byw.payment.application.PaymentFailure;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
@@ -68,7 +69,7 @@ class InternalAccessTest {
         assertThrows(RateLimitExceeded.class, () -> budget.consume(start + TimeUnit.MILLISECONDS.toNanos(199)));
         budget.consume(start + TimeUnit.MILLISECONDS.toNanos(200));
         var expired = new RequestDeadline(Duration.ZERO);
-        assertEquals(504, assertThrows(ResponseStatusException.class, expired::remaining).getStatusCode().value());
+        assertEquals(PaymentFailure.Reason.DEADLINE_EXCEEDED, assertThrows(PaymentFailure.class, expired::remaining).reason());
     }
 
     @Test

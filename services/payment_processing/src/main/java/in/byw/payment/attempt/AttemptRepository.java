@@ -11,7 +11,7 @@ import in.byw.payment.attempt.AttemptTransition.Aggregate;
 import in.byw.payment.attempt.AttemptTransition.Attempt;
 import in.byw.payment.provider.PaymentProvider.PaymentEvidence;
 import in.byw.payment.provider.PaymentProvider.PaymentStatus;
-import in.byw.payment.webhook.WebhookEvidenceHandler.EvidenceConflict;
+import in.byw.payment.attempt.EvidenceFailure.EvidenceConflict;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
@@ -137,12 +137,18 @@ class AttemptRepository {
         }
     }
 
-    void history(Connection connection, UUID parentId, UUID attemptId, String type, String previous,
+    void history(Connection connection, String source, UUID parentId, UUID attemptId, String type, String previous,
                  String next, String requestId, Instant occurredAt, long revision) throws SQLException {
+        history(connection, source, parentId, attemptId, type, previous, next, requestId, occurredAt, revision, null);
+    }
+
+    void history(Connection connection, String source, UUID parentId, UUID attemptId, String type, String previous,
+                 String next, String requestId, Instant occurredAt, long revision, PaymentEvidence.TimeSource timeSource)
+            throws SQLException {
         String sql = """
                 INSERT INTO payment_events (id, payment_order_id, payment_attempt_id, event_key,
-                    event_type, event_source, previous_status, new_status, request_id, occurred_at)
-                VALUES (?, ?, ?, ?, ?, 'WEBHOOK', ?, ?, ?, ?)
+                    event_type, event_source, previous_status, new_status, request_id, occurred_at, event_details)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, jsonb_strip_nulls(jsonb_build_object('timeSource', ?::text)))
                 """;
         try (var statement = connection.prepareStatement(sql)) {
             statement.setObject(1, UUID.randomUUID());
@@ -150,11 +156,39 @@ class AttemptRepository {
             statement.setObject(3, attemptId);
             statement.setString(4, type + ":" + parentId + ":" + revision);
             statement.setString(5, type);
-            statement.setString(6, previous);
-            statement.setString(7, next);
-            statement.setString(8, requestId);
-            statement.setTimestamp(9, occurredAt == null ? null : Timestamp.from(occurredAt));
+            statement.setString(6, source);
+            statement.setString(7, previous);
+            statement.setString(8, next);
+            statement.setString(9, requestId);
+            statement.setTimestamp(10, occurredAt == null ? null : Timestamp.from(occurredAt));
+            statement.setString(11, timeSource == null ? null : timeSource.name());
             statement.executeUpdate();
+        }
+    }
+
+    void awaitEventTime(Connection connection, UUID paymentOrderId, PaymentEvidence evidence) throws SQLException {
+        try (var query = connection.prepareStatement("""
+                INSERT INTO payment_event_time_holds(payment_order_id, provider_payment_id, expected_status)
+                VALUES (?, ?, ?) ON CONFLICT DO NOTHING
+                """)) {
+            query.setObject(1, paymentOrderId);
+            query.setString(2, evidence.providerPaymentId());
+            query.setString(3, evidence.status().name());
+            query.executeUpdate();
+        }
+    }
+
+    void resolveEventTime(Connection connection, UUID paymentOrderId, PaymentEvidence evidence) throws SQLException {
+        // A verified late capture supersedes a failure. A failure cannot disprove a capture.
+        try (var query = connection.prepareStatement("""
+                UPDATE payment_event_time_holds SET resolved_at = now()
+                WHERE payment_order_id = ? AND provider_payment_id = ? AND resolved_at IS NULL
+                  AND (expected_status = 'FAILED' OR ? = 'CAPTURED')
+                """)) {
+            query.setObject(1, paymentOrderId);
+            query.setString(2, evidence.providerPaymentId());
+            query.setString(3, evidence.status().name());
+            query.executeUpdate();
         }
     }
 }

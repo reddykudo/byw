@@ -124,11 +124,28 @@ Ineligible responses retain identity, return eligible false, paymentAccountId nu
 | 429 | RATE_LIMITED with Retry-After |
 | 500 / 503 / 504 | INTERNAL_ERROR / SERVICE_UNAVAILABLE / DEADLINE_EXCEEDED |
 
-## Downstream changes required before enabling checkout
+## Order and Payment integration
 
-1. Order must replace its old SANDBOX_ELIGIBILITY_FETCHED decoder with CONTRIBUTOR_ELIGIBILITY_FETCHED and accept both new fields. The old client fails closed. Before creation, verify identity and eligibility outside the write transaction. Reject an unavailable contributor without calling Payment. Propagate service errors separately. Persist the approved paymentAccountId as an immutable logical UUID on orders. Never fetch actual banking data.
+1. Order reads CONTRIBUTOR_ELIGIBILITY_FETCHED and stores the account reference in orders.payment_account_id (Order V4). Before creation, verify identity and eligibility outside the write transaction. Reject an unavailable contributor without calling Payment. Propagate service errors separately. Persist the approved paymentAccountId as an immutable logical UUID on orders. Never fetch actual banking data.
 2. On every new checkout authorization or retry, revalidate contributorId and the original paymentAccountId. If ineligible or changed, deny authorization and require a new order. Do not silently rebind an old order. Reconcile already captured payments even after blocking, replacement or deletion.
-3. Order must add paymentAccountId alongside orderId, contributorId, unchanged pricing and expiresAt in POST /internal/v1/payments/orders. Payment must store it immutably on payment_orders as a logical reference, enforce matching associations on replay and avoid sending it or bank details to Razorpay. Plan a separate migration for historical rows without an approved reference. Never backfill from today's active account by assumption.
+3. This amendment adds a required paymentAccountId to the original create aggregate request in DETAILED_PROJECT_DOCS/api/payment/02_CREATE_PAYMENT_AGGREGATE.md. Order sends POST /internal/v1/payments/orders with its scoped key, request ID and Idempotency-Key equal to orderId.
+
+```json
+{
+  "orderId":"550e8400-e29b-41d4-a716-446655440020",
+  "contributorId":"550e8400-e29b-41d4-a716-446655440010",
+  "paymentAccountId":"550e8400-e29b-41d4-a716-446655440000",
+  "pricing":{"appreciationAmountInPaise":10000,"commissionAmountInPaise":100,
+    "contributorEntitlementInPaise":9900,"estimatedGatewayFeeInPaise":205,
+    "estimatedGatewayTaxInPaise":37,"totalPayableInPaise":10242,"currency":"INR"},
+  "expiresAt":"2026-12-17T06:30:00Z"
+}
+```
+
+   Payment requires a canonical UUIDv4. Missing or invalid references and extra bank fields fail with 400. Payment V6 stores payment_orders.payment_account_id as an immutable UUID without a cross-service foreign key. Apply V6 before enabling creation with the updated client and server. Older records retain null and can still be reconciled. Never infer their destination from current eligibility.
+
+   The existing sandbox and razorpay-test creation endpoint returns 201 PAYMENT_ORDER_CREATED or 202 PAYMENT_ORDER_PROCESSING with paymentOrderId, orderId, status, checkout and paymentRevision. UNKNOWN has null checkout. Duplicate order IDs return 409 even if the account differs. Never repeat provider creation on ambiguity. The provider receives only the order reference, amount and currency. No bank information or payment account ID appears in checkout.
+
 4. Future manual transfers must independently check the currently approved destination. Historical IDs confer no payout authority. No Route, linked accounts, wallets, automated payout, settlement, live operation or external ownership check is implemented.
 
 ## Verification
@@ -146,3 +163,7 @@ mvn -B -Psandbox -Dtest='*Test,ContributorSandboxIT,PaymentAccountIT' clean veri
 ### Local results on 17 December 2026
 
 The Java 21 core boundary check passed. Offline Maven clean verify passed 105 tests with zero failures, errors or skips (93 unit/web tests, 10 PaymentAccountIT and 2 ContributorSandboxIT). PostgreSQL applied and validated V1–V5 on a fresh isolated cluster. The runtime grant check passed. Integration coverage included a real HTTP login with rotated session and CSRF, masked retrieval, encrypted round trips with leading zeros and wrong-field/ID failures, scope separation, contributor states, both lookup modes, concurrent approvals, rollback after the first replacement write, historical protection, soft deletion and a database lock timeout returning 503. Application and PostgreSQL log scans found no matches for the test bank values, credentials or raw reason after applying the role-specific settings. No external provider or production environment was used.
+
+### Payment account integration verification
+
+The Contributor suite passed again (105 tests). Payment passed 121 unit and contract tests and 11 integration tests. The opt-in Razorpay authentication test was skipped. PostgreSQL upgrade checks retained a V5 row with a null reference, allowed a version update and rejected missing references on new rows. Runtime SQL and creation tests checked immutability and duplicate conflicts. Aggregate status, retry lookup and authorization, event delivery and a full sandbox checkout remain separate work.

@@ -98,3 +98,21 @@ test("Order fails closed on missing binding, invalid methods and foreign origins
     method: "POST", headers: { Origin: "https://example.org" },
   })).status, 403);
 });
+
+test("payment routes preserve signed bytes and isolate cookies and credentials", async () => {
+  for (const path of ["/api/v1/webhooks/razorpay", "/api/v1/payments/verify"]) {
+    const webhook = path.includes("webhooks");
+    const raw = '{ "fixture": 1 }';
+    const response = await call(path, { PAYMENT: { async fetch(request) {
+      assert.equal(request.url, "http://127.0.0.1:8083" + path);
+      assert.equal(await request.text(), raw);
+      assert.equal(request.headers.get("Cookie"), null);
+      assert.equal(request.headers.get("X-Internal-API-Key"), null);
+      assert.equal(request.headers.get("X-Razorpay-Signature"), webhook ? "signed" : null);
+      assert.equal(request.headers.get("X-Razorpay-Event-Id"), webhook ? "event" : null);
+      return webhook ? new Response(null) : Response.json({ success: true });
+    } } }, { method: "POST", headers: { Cookie: "SESSION=test", "X-Internal-API-Key": "never",
+      "X-Razorpay-Signature": "signed", "X-Razorpay-Event-Id": "event" }, body: raw });
+    assert.equal(response.status, 200);
+  }
+});

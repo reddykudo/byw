@@ -38,7 +38,7 @@ function ProfilePage({ username }: { username: string }) {
         : catalogue.result.status !== "ready" || catalogue.result.data.currency !== "INR" || !Array.isArray(catalogue.result.data.items)
           ? <div role="alert"><p>We couldn’t load the items.</p><button onClick={catalogue.retry}>Try again</button></div>
           : !catalogue.result.data.items.length ? <p>No items are available right now.</p>
-          : <Appreciation items={catalogue.result.data.items} profileReady={!!person} reload={catalogue.retry}/>}
+          : <Appreciation username={username} items={catalogue.result.data.items} profileReady={!!person} reload={catalogue.retry}/>}
     </section>
   </main>;
 }

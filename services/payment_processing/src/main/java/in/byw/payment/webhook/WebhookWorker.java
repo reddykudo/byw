@@ -1,8 +1,14 @@
 package in.byw.payment.webhook;
 
+import in.byw.payment.attempt.PaymentEvidenceWriter;
+
+import in.byw.payment.attempt.EvidenceFailure.MissingEventTime;
+
+import in.byw.payment.attempt.EvidenceFailure.EvidenceConflict;
+
 import java.sql.SQLException;
 import java.time.Duration;
-import in.byw.payment.api.RequestDeadline;
+import in.byw.payment.application.Deadline;
 import in.byw.payment.provider.PaymentProvider;
 import in.byw.payment.provider.PaymentProvider.PaymentStatus;
 import org.slf4j.Logger;
@@ -17,23 +23,23 @@ import org.springframework.stereotype.Component;
 @Component
 @EnableScheduling
 @Profile("sandbox & razorpay-test")
-class WebhookWorker {
+public class WebhookWorker {
     private static final Logger LOG = LoggerFactory.getLogger(WebhookWorker.class);
     private final WebhookJobs jobs;
     private final PaymentProvider provider;
-    private final WebhookEvidenceHandler handler;
+    private final PaymentEvidenceWriter handler;
 
-    WebhookWorker(WebhookJobs jobs, PaymentProvider provider, ObjectProvider<WebhookEvidenceHandler> handlers) {
+    WebhookWorker(WebhookJobs jobs, PaymentProvider provider, ObjectProvider<PaymentEvidenceWriter> handlers) {
         this.jobs = jobs;
         this.provider = provider;
         this.handler = handlers.getIfAvailable();
         if (handler == null) {
-            LOG.warn("Webhook processing paused until payment evidence handling is available");
+            LOG.atWarn().addKeyValue("operation", "WebhookWorker").log("Webhook processing paused until payment evidence handling is available");
         }
     }
 
-    @Scheduled(fixedDelayString = "${WEBHOOK_SCHEDULER_INTERVAL:5s}")
-    void poll() {
+    @Scheduled(initialDelayString="${PAYMENT_WORKER_START_DELAY:0s}", fixedDelayString = "${WEBHOOK_SCHEDULER_INTERVAL:5s}")
+    public void poll() {
         if (handler == null) {
             return;
         }
@@ -45,13 +51,13 @@ class WebhookWorker {
             }
         } catch (SQLException | RuntimeException failure) {
             // Commit outcome may be unknown. Recovery can reclaim only an expired PROCESSING row.
-            LOG.error("Webhook processing interrupted; pending leases will be checked");
+            LOG.atError().addKeyValue("operation", "WebhookWorker").log("Webhook processing interrupted; pending leases will be checked");
         }
     }
 
     private void process(WebhookJobs.Claim claim) throws SQLException {
         try (var ignored = MDC.putCloseable("requestId", claim.requestId())) {
-            var deadline = new RequestDeadline(Duration.ofSeconds(25));
+            var deadline = Deadline.after(Duration.ofSeconds(25));
             PaymentProvider.PaymentEvidence payment;
             PaymentProvider.ProviderOrder order;
             try {
@@ -69,16 +75,19 @@ class WebhookWorker {
                 return;
             }
             try {
-                var completion = jobs.complete(claim, order, payment, handler);
+                var evidence = claim.timing().confirm(claim.eventType(), payment);
+                LOG.atDebug().addKeyValue("eventType", claim.eventType())
+                        .addKeyValue("timeSource", evidence.timeSource()).log("payment_timing_checked");
+                var completion = jobs.complete(claim, order, evidence, handler);
                 if (completion == WebhookJobs.Completion.REFETCH) {
                     jobs.retry(claim, WebhookJobs.Failure.STALE_OBSERVATION);
                 } else if (completion == WebhookJobs.Completion.UNKNOWN_ASSOCIATION) {
                     jobs.retry(claim, WebhookJobs.Failure.UNKNOWN_ASSOCIATION);
                 }
-            } catch (WebhookEvidenceHandler.MissingEventTime missing) {
+            } catch (MissingEventTime missing) {
                 jobs.retry(claim, WebhookJobs.Failure.MISSING_EVENT_TIME);
-            } catch (WebhookEvidenceHandler.EvidenceConflict conflict) {
-                LOG.error("Conflicting payment evidence requires investigation");
+            } catch (EvidenceConflict conflict) {
+                LOG.atError().addKeyValue("operation", "WebhookWorker").log("Conflicting payment evidence requires investigation");
                 jobs.retry(claim, WebhookJobs.Failure.INCONSISTENT_EVIDENCE);
             }
         }

@@ -15,6 +15,7 @@ function publicService(port) {
 }
 
 const proxy = {
+  "^/api/v1/(payments/verify|webhooks/razorpay)$": publicService(8083),
   "^/api/v1/(public/)?contributors(/|$)": publicService(8081),
   "^/api/v1/(appreciation-items|orders)(/|$)": publicService(8082)
 };

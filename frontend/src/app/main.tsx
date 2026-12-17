@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import "./contributor.css";
 import "./contributor-adjustments.css";
+import { OrderPage } from "../features/appreciation/Checkout";
 import { PublicProfile } from "../features/appreciation/PublicProfile";
 
 type Envelope<T> = { success: boolean; code: string; message: string; data: T; errors: { field?: string; message: string }[] };
@@ -38,6 +39,9 @@ function App() {
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
   }, []);
+  if (/^\/orders\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(route)) {
+    return <OrderPage key={route} id={route.slice(8)}/>;
+  }
   if (route.startsWith("/c/")) {
     const username = route.slice(3);
     return <PublicProfile key={username} username={username}/>;

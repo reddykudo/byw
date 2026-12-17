@@ -7,13 +7,13 @@ import java.time.Clock;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.springframework.context.annotation.Profile;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Repository;
-import org.springframework.web.server.ResponseStatusException;
+import in.byw.payment.application.PaymentFailure;
+import static in.byw.payment.application.PaymentFailure.Reason.*;
 
 @Repository
 @Profile("sandbox")
-class PaymentCreationRepository {
+class PaymentCreationRepository implements PaymentReservation {
     private final DataSource database;
     private final Clock clock;
 
@@ -22,9 +22,7 @@ class PaymentCreationRepository {
         this.clock = clock;
     }
 
-    record Claim(UUID paymentOrderId, long version) {}
-
-    Claim reserveAndClaim(PaymentOrderRequest request, String requestId) {
+    public Claim reserveAndClaim(PaymentOrderRequest request, String requestId) {
         UUID paymentOrderId = UUID.randomUUID();
         try (var connection = database.getConnection()) {
             connection.setAutoCommit(false);
@@ -41,7 +39,7 @@ class PaymentCreationRepository {
                 throw failure;
             }
         } catch (SQLException failure) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+            throw new PaymentFailure(SERVICE_UNAVAILABLE);
         }
     }
 
@@ -49,8 +47,8 @@ class PaymentCreationRepository {
         String sql = """
                 INSERT INTO payment_orders (id, order_id, contributor_id, provider, amount_in_paise,
                     appreciation_amount_in_paise, commission_amount_in_paise, contributor_entitlement_in_paise,
-                    estimated_gateway_fee_in_paise, estimated_gateway_tax_in_paise, expires_at)
-                VALUES (?, ?, ?, 'RAZORPAY', ?, ?, ?, ?, ?, ?, ?)
+                    estimated_gateway_fee_in_paise, estimated_gateway_tax_in_paise, expires_at, payment_account_id)
+                VALUES (?, ?, ?, 'RAZORPAY', ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (order_id) DO NOTHING
                 """;
         var pricing = request.pricing();
@@ -65,8 +63,9 @@ class PaymentCreationRepository {
             statement.setLong(8, pricing.estimatedGatewayFeeInPaise());
             statement.setLong(9, pricing.estimatedGatewayTaxInPaise());
             statement.setTimestamp(10, Timestamp.from(request.expiresAt()));
+            statement.setObject(11, request.paymentAccountId());
             if (statement.executeUpdate() != 1) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT);
+                throw new PaymentFailure(CONFLICT);
             }
         }
     }
@@ -81,7 +80,7 @@ class PaymentCreationRepository {
             statement.setObject(2, key);
             statement.setObject(3, id);
             if (statement.executeUpdate() != 1) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT);
+                throw new PaymentFailure(CONFLICT);
             }
         }
     }
@@ -102,14 +101,14 @@ class PaymentCreationRepository {
             statement.setTimestamp(4, now);
             try (var rows = statement.executeQuery()) {
                 if (!rows.next()) {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT);
+                    throw new PaymentFailure(CONFLICT);
                 }
                 return rows.getLong("version");
             }
         }
     }
 
-    long finish(Claim claim, String providerOrderId, String requestId) {
+    public long finish(Claim claim, String providerOrderId, String requestId) {
         String status = providerOrderId == null ? "UNKNOWN" : "CREATED";
         String sql = """
                 UPDATE payment_orders SET status = ?, provider_order_id = ?, next_reconciliation_at = ?,
@@ -130,7 +129,7 @@ class PaymentCreationRepository {
                 long revision;
                 try (var rows = statement.executeQuery()) {
                     if (!rows.next()) {
-                        throw new ResponseStatusException(HttpStatus.CONFLICT);
+                        throw new PaymentFailure(CONFLICT);
                     }
                     revision = rows.getLong(1);
                 }
@@ -145,7 +144,7 @@ class PaymentCreationRepository {
                 throw failure;
             }
         } catch (SQLException failure) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+            throw new PaymentFailure(SERVICE_UNAVAILABLE);
         }
     }
 

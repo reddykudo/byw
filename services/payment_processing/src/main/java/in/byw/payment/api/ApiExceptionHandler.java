@@ -1,6 +1,7 @@
 package in.byw.payment.api;
 
 import java.util.Map;
+import in.byw.payment.application.PaymentFailure;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -22,6 +23,20 @@ class ApiExceptionHandler {
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     ResponseEntity<ApiResponse<Void>> invalidInput() {
         return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST");
+    }
+
+    @ExceptionHandler(PaymentFailure.class)
+    ResponseEntity<ApiResponse<Void>> paymentFailure(PaymentFailure failure) {
+        HttpStatus status = switch (failure.reason()) {
+            case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
+            case NOT_FOUND, PAYMENT_ORDER_NOT_FOUND, PAYMENT_RETRY_OPERATION_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case DEADLINE_EXCEEDED -> HttpStatus.GATEWAY_TIMEOUT;
+            case INTERNAL_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
+            case CONFLICT, PAYMENT_RETRY_NOT_ALLOWED, PAYMENT_RETRY_IN_PROGRESS, PAYMENT_ORDER_EXPIRED,
+                 PAYMENT_SNAPSHOT_MISMATCH -> HttpStatus.CONFLICT;
+        };
+        return error(status, failure.reason().name());
     }
 
     @ExceptionHandler(Exception.class)

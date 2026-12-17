@@ -31,7 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-@SpringBootTest
+@SpringBootTest(properties = "logging.level.in.byw.payment=DEBUG")
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 @Import(ApiHttpTest.Probe.class)
 class ApiHttpTest {
     private static final String PATH = "/probe/550E8400-E29B-41D4-A716-446655440002";
@@ -39,6 +40,25 @@ class ApiHttpTest {
     @Autowired JsonMapper mapper;
     @Autowired RequestIdFilter filter;
     MockMvc mvc;
+
+    @Autowired io.micrometer.core.instrument.MeterRegistry registry;
+
+    @Test
+    void telemetryExcludesRequestValuesAndExceptionMessages(org.springframework.boot.test.system.CapturedOutput output)
+            throws Exception {
+        var response = mvc.perform(post(PATH).header("Authorization", "secret-placeholder")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":500}"))
+                .andReturn().getResponse();
+        assertEquals(500, response.getStatus());
+        String logs = output.getAll();
+        assertTrue(logs.contains("payment_request_finished"));
+        assertTrue(logs.contains(response.getHeader("X-Request-ID")));
+        assertFalse(logs.contains("secret-placeholder"));
+        assertFalse(logs.contains("sensitive detail"));
+        var timer = registry.get("payment.operation").tag("operation", "ApiExceptionHandler.handleException").timer();
+        assertTrue(timer.count() > 0);
+        assertEquals(3, timer.getId().getTags().size());
+    }
 
     @BeforeEach
     void setUp() {

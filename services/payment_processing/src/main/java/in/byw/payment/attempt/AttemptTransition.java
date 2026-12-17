@@ -5,8 +5,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import in.byw.payment.provider.PaymentProvider.PaymentEvidence;
 import in.byw.payment.provider.PaymentProvider.PaymentStatus;
-import in.byw.payment.webhook.WebhookEvidenceHandler.EvidenceConflict;
-import in.byw.payment.webhook.WebhookEvidenceHandler.MissingEventTime;
+import in.byw.payment.attempt.EvidenceFailure.EvidenceConflict;
+import in.byw.payment.attempt.EvidenceFailure.MissingEventTime;
 
 enum AttemptTransition {
     UNCHANGED, DISCOVERED, AUTHORIZED, FAILED, ACCEPTED, EXTRA_CAPTURE, WRONG_AMOUNT, WRONG_CURRENCY;
@@ -40,7 +40,7 @@ enum AttemptTransition {
             case PENDING -> DISCOVERED;
             case AUTHORIZED -> AUTHORIZED;
             case FAILED -> {
-                requireVerifiedTime(evidence.failedAt(), parent.createdAt(), now);
+                requireVerifiedTime(evidence, evidence.failedAt(), parent.createdAt(), now);
                 yield FAILED;
             }
             case CAPTURED -> capture(parent, evidence, now);
@@ -58,15 +58,19 @@ enum AttemptTransition {
             return EXTRA_CAPTURE;
         }
         // Expiry stops new checkout, but never invalidates verified money already received.
-        requireVerifiedTime(evidence.capturedAt(), parent.createdAt(), now);
+        requireVerifiedTime(evidence, evidence.capturedAt(), parent.createdAt(), now);
         return ACCEPTED;
     }
 
-    private static void requireVerifiedTime(Instant time, Instant createdAt, Instant now) {
+    private static void requireVerifiedTime(PaymentEvidence evidence, Instant time, Instant createdAt, Instant now) {
         if (time == null) {
             throw new MissingEventTime();
         }
         if (time.isBefore(createdAt) || time.isAfter(now)) {
+            // A signed envelope outside the order window cannot establish a terminal time.
+            if (evidence.timeSource() == PaymentEvidence.TimeSource.SIGNED_WEBHOOK_EVENT) {
+                throw new MissingEventTime();
+            }
             throw new EvidenceConflict();
         }
     }

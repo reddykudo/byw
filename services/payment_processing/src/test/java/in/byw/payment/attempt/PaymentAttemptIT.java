@@ -38,11 +38,11 @@ class PaymentAttemptIT {
     @BeforeEach
     void insertExpiredOrder() throws SQLException {
         String sql = """
-                INSERT INTO payment_orders (id, order_id, contributor_id, provider, provider_order_id, status,
+                INSERT INTO payment_orders (id, order_id, contributor_id, payment_account_id, provider, provider_order_id, status,
                     amount_in_paise, appreciation_amount_in_paise, commission_amount_in_paise,
                     contributor_entitlement_in_paise, estimated_gateway_fee_in_paise, estimated_gateway_tax_in_paise,
                     created_at, expires_at, payment_revision)
-                VALUES (?, ?, gen_random_uuid(), 'RAZORPAY', ?, 'CREATED', 10242, 10000, 1000, 9000, 205, 37,
+                VALUES (?, ?, gen_random_uuid(), gen_random_uuid(), 'RAZORPAY', ?, 'CREATED', 10242, 10000, 1000, 9000, 205, 37,
                         '2026-12-15 08:00:00+00', '2026-12-15 08:30:00+00', 2)
                 """;
         try (var connection = connect(); var insert = connection.prepareStatement(sql)) {

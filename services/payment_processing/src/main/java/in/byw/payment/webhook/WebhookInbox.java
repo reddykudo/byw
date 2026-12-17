@@ -6,9 +6,9 @@ import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Repository;
-import org.springframework.web.server.ResponseStatusException;
+import in.byw.payment.application.PaymentFailure;
+import static in.byw.payment.application.PaymentFailure.Reason.*;
 import tools.jackson.databind.json.JsonMapper;
 
 @Repository
@@ -23,8 +23,14 @@ class WebhookInbox {
         this.mapper = mapper;
     }
 
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     record Event(String eventType, String providerOrderId, String providerPaymentId,
-                 long amountInMinorUnits, String currency, String status) {}
+                 long amountInMinorUnits, String currency, String status, Long eventCreatedAtSeconds) {
+        Event(String eventType, String providerOrderId, String providerPaymentId,
+              long amountInMinorUnits, String currency, String status) {
+            this(eventType, providerOrderId, providerPaymentId, amountInMinorUnits, currency, status, null);
+        }
+    }
 
     void receive(String eventId, Event event, String requestId) {
         String insert = """
@@ -33,7 +39,9 @@ class WebhookInbox {
                 ON CONFLICT (provider, provider_event_id) DO NOTHING
                 """;
         String compare = """
-                SELECT event_type = ? AND payload = ?::jsonb AS identical
+                SELECT event_type = ? AND payload = CASE
+                    WHEN jsonb_exists(payload, 'eventCreatedAtSeconds') THEN ?::jsonb
+                    ELSE ?::jsonb - 'eventCreatedAtSeconds' END AS identical
                 FROM webhook_events WHERE provider = 'RAZORPAY' AND provider_event_id = ?
                 """;
         String payload = mapper.writeValueAsString(event);
@@ -54,11 +62,12 @@ class WebhookInbox {
                     try (var statement = connection.prepareStatement(compare)) {
                         statement.setString(1, event.eventType());
                         statement.setString(2, payload);
-                        statement.setString(3, eventId);
+                        statement.setString(3, payload);
+                        statement.setString(4, eventId);
                         try (var rows = statement.executeQuery()) {
                             if (!rows.next() || !rows.getBoolean("identical")) {
-                                LOG.error("Conflicting Razorpay webhook identity");
-                                throw new ResponseStatusException(HttpStatus.CONFLICT);
+                                LOG.atError().addKeyValue("operation", "WebhookInbox").log("Conflicting Razorpay webhook identity");
+                                throw new PaymentFailure(CONFLICT);
                             }
                         }
                     }
@@ -69,7 +78,7 @@ class WebhookInbox {
                 throw failure;
             }
         } catch (SQLException failure) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+            throw new PaymentFailure(SERVICE_UNAVAILABLE);
         }
     }
 }

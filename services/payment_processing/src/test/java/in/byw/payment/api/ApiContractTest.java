@@ -1,6 +1,7 @@
 package in.byw.payment.api;
 
 import java.util.UUID;
+import in.byw.payment.creation.PaymentOrderRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -16,6 +17,34 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class ApiContractTest {
     @Autowired
     JsonMapper mapper;
+
+    private static final String PAYMENT_ORDER = """
+            {"orderId":"550e8400-e29b-41d4-a716-446655440020",
+             "contributorId":"550e8400-e29b-41d4-a716-446655440010",
+             %s
+             "pricing":{"appreciationAmountInPaise":10000,"commissionAmountInPaise":100,
+             "contributorEntitlementInPaise":9900,"estimatedGatewayFeeInPaise":205,
+             "estimatedGatewayTaxInPaise":37,"totalPayableInPaise":10242,"currency":"INR"},
+             "expiresAt":"2026-12-17T06:30:00Z"}
+            """;
+
+    @Test
+    void acceptsOrderServicePaymentAccountReference() {
+        UUID account = UUID.randomUUID();
+        String json = PAYMENT_ORDER.formatted("\"paymentAccountId\":\"" + account + "\",");
+        assertEquals(account, mapper.readValue(json, PaymentOrderRequest.class).paymentAccountId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "", "\"paymentAccountId\":null,", "\"paymentAccountId\":\"invalid\",",
+        "\"paymentAccountId\":\"550e8400-e29b-11d4-a716-446655440000\",",
+        "\"paymentAccountId\":\"550e8400-e29b-41d4-a716-446655440000\",\"accountNumber\":\"forbidden\","
+    })
+    void rejectsMissingOrInvalidReferenceAndBankDetails(String fields) {
+        assertThrows(JacksonException.class,
+                () -> mapper.readValue(PAYMENT_ORDER.formatted(fields), PaymentOrderRequest.class));
+    }
 
     record Input(UUID orderId, long amountInPaise, String name, boolean consent) {}
 

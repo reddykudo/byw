@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import in.byw.payment.api.RequestDeadline;
+import in.byw.payment.application.Deadline;
 import in.byw.payment.provider.PaymentProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
@@ -26,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Component
 @Profile("sandbox & razorpay-test")
-final class RazorpayTestAdapter implements PaymentProvider {
+class RazorpayTestAdapter implements PaymentProvider {
     private static final String API = "https://api.razorpay.com/v1/";
     private static final Pattern ORDER = Pattern.compile("order_[A-Za-z0-9]{1,94}");
     private static final Pattern PAYMENT = Pattern.compile("pay_[A-Za-z0-9]{1,96}");
@@ -54,7 +54,7 @@ final class RazorpayTestAdapter implements PaymentProvider {
     }
 
     @Override
-    public ProviderOrder createOrder(OrderRequest request, RequestDeadline deadline) {
+    public ProviderOrder createOrder(OrderRequest request, Deadline deadline) {
         byte[] body = mapper.writeValueAsBytes(Map.of("receipt", request.orderId().toString(),
                 "amount", request.amountInPaise(), "currency", request.currency(), "partial_payment", false));
         try {
@@ -71,7 +71,20 @@ final class RazorpayTestAdapter implements PaymentProvider {
     }
 
     @Override
-    public ProviderOrder fetchOrder(String providerOrderId, RequestDeadline deadline) {
+    public ProviderOrder findByReceipt(UUID receipt, Deadline deadline) {
+        var result = send("orders?receipt=" + receipt, null, deadline);
+        var items = result.path("items");
+        if (!"collection".equals(text(result, "entity")) || !items.isArray() || items.size() != 1
+                || !result.path("count").isIntegralNumber() || result.path("count").longValue() != 1) {
+            throw new EvidenceUnavailable();
+        }
+        var order = readOrder(items.get(0));
+        if (!receipt.equals(order.receipt())) throw new EvidenceUnavailable();
+        return order;
+    }
+
+    @Override
+    public ProviderOrder fetchOrder(String providerOrderId, Deadline deadline) {
         validateId(ORDER, providerOrderId);
         ProviderOrder order = readOrder(send("orders/" + providerOrderId, null, deadline));
         if (!providerOrderId.equals(order.providerOrderId())) {
@@ -81,7 +94,7 @@ final class RazorpayTestAdapter implements PaymentProvider {
     }
 
     @Override
-    public PaymentEvidence fetchPayment(String providerPaymentId, RequestDeadline deadline) {
+    public PaymentEvidence fetchPayment(String providerPaymentId, Deadline deadline) {
         validateId(PAYMENT, providerPaymentId);
         PaymentEvidence payment = readPayment(send("payments/" + providerPaymentId, null, deadline));
         if (!providerPaymentId.equals(payment.providerPaymentId())) {
@@ -91,7 +104,7 @@ final class RazorpayTestAdapter implements PaymentProvider {
     }
 
     @Override
-    public List<PaymentEvidence> listOrderPayments(String providerOrderId, RequestDeadline deadline) {
+    public List<PaymentEvidence> listOrderPayments(String providerOrderId, Deadline deadline) {
         validateId(ORDER, providerOrderId);
         JsonNode response = send("orders/" + providerOrderId + "/payments", null, deadline);
         JsonNode items = response.path("items");
@@ -111,7 +124,7 @@ final class RazorpayTestAdapter implements PaymentProvider {
         return List.copyOf(payments);
     }
 
-    private JsonNode send(String path, byte[] body, RequestDeadline deadline) {
+    private JsonNode send(String path, byte[] body, Deadline deadline) {
         Duration remaining = deadline.remaining();
         Duration timeout = remaining.compareTo(Duration.ofSeconds(10)) < 0 ? remaining : Duration.ofSeconds(10);
         var builder = HttpRequest.newBuilder(URI.create(API + path)).timeout(timeout)

@@ -14,6 +14,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Compile Payment domain and application without frameworks
+        if: matrix.service == 'payment_processing'
+        run: bash services/payment_processing/scripts/check-core.sh
       - name: Compile Order domain and application without frameworks
         if: matrix.service == 'order_service'
         working-directory: services/order_service/src/main/java/in/byw/order
@@ -79,4 +82,4 @@ jobs:
           export PAYMENT_TEST_CLUSTER=disposable-ci
           # Exercise worker claims before the duplicate-inbox test leaves a pending event.
           mvn -B -Psandbox -f services/payment_processing/pom.xml -Dtest=WebhookJobsIT test
-          mvn -B -Psandbox -f services/payment_processing/pom.xml -Dtest=WebhookInboxIT,PaymentCreationIT,PaymentAttemptIT test
+          mvn -B -Psandbox -f services/payment_processing/pom.xml -Dtest=WebhookInboxIT,PaymentCreationIT,PaymentAttemptIT,PaymentFlowIT,FinancialSummaryIT test

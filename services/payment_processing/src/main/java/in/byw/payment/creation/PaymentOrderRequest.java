@@ -3,9 +3,11 @@ package in.byw.payment.creation;
 import java.time.Instant;
 import java.util.UUID;
 
-public record PaymentOrderRequest(UUID orderId, UUID contributorId, Pricing pricing, Instant expiresAt) {
+public record PaymentOrderRequest(UUID orderId, UUID contributorId, UUID paymentAccountId,
+                                  Pricing pricing, Instant expiresAt) {
     public PaymentOrderRequest {
-        if (orderId == null || contributorId == null || pricing == null || expiresAt == null) {
+        if (orderId == null || contributorId == null || paymentAccountId == null
+                || pricing == null || expiresAt == null) {
             throw new IllegalArgumentException("Incomplete payment order");
         }
     }

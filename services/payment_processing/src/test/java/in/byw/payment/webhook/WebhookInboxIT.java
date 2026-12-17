@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.springframework.web.server.ResponseStatusException;
+import in.byw.payment.application.PaymentFailure;
 import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -40,9 +40,16 @@ class WebhookInboxIT {
             assertTrue(second.get(10, TimeUnit.SECONDS));
         }
 
+        var timed = new WebhookInbox.Event("payment.captured", "order_fixture", "pay_fixture",
+                100, "INR", "captured", 1700000000L);
+        inbox.receive(id, timed, "legacyReplay");
+        String timedId = UUID.randomUUID().toString();
+        inbox.receive(timedId, timed, "initial");
+        inbox.receive(timedId, timed, "replay");
+        assertThrows(PaymentFailure.class, () -> inbox.receive(timedId, event, "missingTime"));
         var conflict = new WebhookInbox.Event("payment.captured", "order_fixture", "pay_fixture", 200, "INR", "captured");
-        assertEquals(409, assertThrows(ResponseStatusException.class,
-                () -> inbox.receive(id, conflict, "third")).getStatusCode().value());
+        assertEquals(PaymentFailure.Reason.CONFLICT, assertThrows(PaymentFailure.class,
+                () -> inbox.receive(id, conflict, "third")).reason());
         try (var connection = database.getConnection();
              var statement = connection.prepareStatement("""
                      SELECT status, version, payload->>'amountInMinorUnits' FROM webhook_events

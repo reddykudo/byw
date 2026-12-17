@@ -1,4 +1,5 @@
 package in.byw.payment.webhook;
+import in.byw.payment.application.PaymentFailure;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
@@ -46,7 +47,7 @@ class WebhookReceiverTest {
         var controller = new WebhookController(new WebhookReceiver(signatures, parser, inbox));
         var request = signed(BODY);
         request.setContent(BODY.strip().getBytes(StandardCharsets.UTF_8));
-        assertEquals(400, assertThrows(ResponseStatusException.class, () -> controller.receive(request)).getStatusCode().value());
+        assertEquals(PaymentFailure.Reason.INVALID_REQUEST, assertThrows(PaymentFailure.class, () -> controller.receive(request)).reason());
         verifyNoInteractions(parser, inbox);
     }
 
@@ -67,6 +68,20 @@ class WebhookReceiverTest {
     }
 
     @Test
+    void keepsSignedEnvelopeTimeSeparateFromPaymentCreation() throws Exception {
+        var controller = new WebhookController(receiver);
+        String nested = BODY.replace("\"amount\":", "\"created_at\":1700000000,\"amount\":");
+        controller.receive(signed(nested));
+        controller.receive(signed(nested.replaceFirst("\\{", "{\"created_at\":1700000050,")));
+        controller.receive(signed(nested.replaceFirst("\\{", "{\"created_at\":1.5,")));
+        var events = ArgumentCaptor.forClass(WebhookInbox.Event.class);
+        verify(inbox, times(3)).receive(anyString(), events.capture(), eq("request"));
+        assertNull(events.getAllValues().get(0).eventCreatedAtSeconds());
+        assertEquals(1700000050L, events.getAllValues().get(1).eventCreatedAtSeconds());
+        assertNull(events.getAllValues().get(2).eventCreatedAtSeconds());
+    }
+
+    @Test
     void rejectsDuplicateHeadersOversizedAndMalformedPayloads() throws Exception {
         var controller = new WebhookController(receiver);
         var request = signed(BODY);
@@ -74,7 +89,7 @@ class WebhookReceiverTest {
         assertThrows(ResponseStatusException.class, () -> controller.receive(request));
         assertEquals(413, assertThrows(ResponseStatusException.class,
                 () -> controller.receive(signed(" ".repeat(262145)))).getStatusCode().value());
-        assertThrows(ResponseStatusException.class, () -> controller.receive(signed(BODY.replace("10242", "1.5"))));
+        assertThrows(PaymentFailure.class, () -> controller.receive(signed(BODY.replace("10242", "1.5"))));
         verifyNoInteractions(inbox);
     }
 
@@ -83,7 +98,7 @@ class WebhookReceiverTest {
         DataSource database = mock(DataSource.class);
         when(database.getConnection()).thenThrow(new SQLException());
         var controller = new WebhookController(new WebhookReceiver(signatures, mapper, new WebhookInbox(database, mapper)));
-        assertEquals(503, assertThrows(ResponseStatusException.class,
-                () -> controller.receive(signed(BODY))).getStatusCode().value());
+        assertEquals(PaymentFailure.Reason.SERVICE_UNAVAILABLE, assertThrows(PaymentFailure.class,
+                () -> controller.receive(signed(BODY))).reason());
     }
 }

@@ -11,7 +11,7 @@ import in.byw.payment.attempt.AttemptTransition.Aggregate;
 import in.byw.payment.attempt.AttemptTransition.Attempt;
 import in.byw.payment.provider.PaymentProvider.GatewayCharges;
 import in.byw.payment.provider.PaymentProvider.PaymentEvidence;
-import in.byw.payment.webhook.WebhookEvidenceHandler.EvidenceConflict;
+import in.byw.payment.attempt.EvidenceFailure.EvidenceConflict;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
@@ -26,12 +26,12 @@ class CaptureRepository {
     }
 
     void ledger(Connection connection, Aggregate parent, UUID attemptId,
-                PaymentEvidence payment, boolean accepted) throws SQLException {
+                PaymentEvidence payment, boolean accepted, String source) throws SQLException {
         UUID transactionId = UUID.randomUUID();
         String sql = """
                 INSERT INTO financial_transactions (id, payment_attempt_id, order_id, transaction_key,
                     transaction_type, transaction_source, occurred_at)
-                VALUES (?, ?, ?, ?, ?, 'WEBHOOK', ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """;
         try (var statement = connection.prepareStatement(sql)) {
             statement.setObject(1, transactionId);
@@ -39,7 +39,8 @@ class CaptureRepository {
             statement.setObject(3, parent.orderId());
             statement.setString(4, (accepted ? "CAPTURE:" : "UNEXPECTED_CAPTURE:") + attemptId);
             statement.setString(5, accepted ? "PAYMENT_CAPTURE" : "UNEXPECTED_CAPTURE");
-            statement.setTimestamp(6, payment.capturedAt() == null ? null : Timestamp.from(payment.capturedAt()));
+            statement.setString(6, source);
+            statement.setTimestamp(7, payment.capturedAt() == null ? null : Timestamp.from(payment.capturedAt()));
             statement.executeUpdate();
         }
 
@@ -184,8 +185,12 @@ class CaptureRepository {
     void enqueueFailure(Connection connection, Aggregate parent, UUID attemptId, Instant failedAt,
                         long revision, Instant now) throws SQLException {
         String sql = """
-                SELECT EXISTS (SELECT FROM payment_attempts
-                    WHERE payment_order_id = ? AND status IN ('PENDING', 'AUTHORIZED'))
+                SELECT p.missing_event_time OR EXISTS (
+                    SELECT FROM payment_attempts WHERE payment_order_id=p.id AND status IN ('PENDING','AUTHORIZED')
+                ) OR EXISTS (
+                    SELECT FROM payment_event_time_holds WHERE payment_order_id=p.id AND resolved_at IS NULL
+                )
+                FROM payment_orders p WHERE p.id = ?
                 """;
         boolean unresolved;
         try (var statement = connection.prepareStatement(sql)) {

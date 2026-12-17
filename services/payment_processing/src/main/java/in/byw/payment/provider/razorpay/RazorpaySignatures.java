@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 @Profile("sandbox & razorpay-test")
-public final class RazorpaySignatures {
+public class RazorpaySignatures implements in.byw.payment.provider.SignatureVerifier {
     private final SecretKeySpec checkout;
     private final SecretKeySpec webhook;
 

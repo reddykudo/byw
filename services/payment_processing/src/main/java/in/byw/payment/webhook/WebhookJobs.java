@@ -1,5 +1,9 @@
 package in.byw.payment.webhook;
 
+import in.byw.payment.attempt.PaymentEvidenceWriter;
+
+import in.byw.payment.attempt.EvidenceFailure.MissingEventTime;
+
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -32,7 +36,8 @@ class WebhookJobs {
     }
 
     record Claim(UUID id, long version, int attempt, String requestId, String providerOrderId,
-                 String providerPaymentId, String eventType, long paymentAttemptVersion) {}
+                 String providerPaymentId, String eventType, long paymentAttemptVersion,
+                 WebhookTiming timing) {}
 
     enum Failure { STALE_OBSERVATION, MISSING_EVENT_TIME, PROVIDER_UNAVAILABLE, INCONSISTENT_EVIDENCE, UNKNOWN_ASSOCIATION }
 
@@ -51,7 +56,10 @@ class WebhookJobs {
                           event.payload->>'providerOrderId', event.payload->>'providerPaymentId', event.event_type,
                           coalesce((SELECT attempt.version FROM payment_attempts attempt
                                     WHERE attempt.provider = event.provider
-                                      AND attempt.provider_payment_id = (event.payload->>'providerPaymentId')), -1)
+                                      AND attempt.provider_payment_id = (event.payload->>'providerPaymentId')), -1),
+                          event.payload->>'status', (event.payload->>'amountInMinorUnits')::bigint,
+                          event.payload->>'currency', (event.payload->>'eventCreatedAtSeconds')::bigint,
+                          event.created_at
                 """;
         try (var connection = database.getConnection();
              var statement = connection.prepareStatement(sql)) {
@@ -67,7 +75,9 @@ class WebhookJobs {
                     return Optional.empty();
                 }
                 return Optional.of(new Claim(rows.getObject(1, UUID.class), rows.getLong(2), rows.getInt(3),
-                        rows.getString(4), rows.getString(5), rows.getString(6), rows.getString(7), rows.getLong(8)));
+                        rows.getString(4), rows.getString(5), rows.getString(6), rows.getString(7), rows.getLong(8),
+                        new WebhookTiming(rows.getString(9), rows.getLong(10), rows.getString(11),
+                                rows.getObject(12, Long.class), rows.getTimestamp(13).toInstant())));
             }
         }
     }
@@ -96,7 +106,7 @@ class WebhookJobs {
             try (var rows = statement.executeQuery()) {
                 while (rows.next()) {
                     if ("FAILED".equals(rows.getString(1))) {
-                        LOG.error("Webhook lease expired at attempt limit");
+                        LOG.atError().addKeyValue("operation", "WebhookJobs").log("Webhook lease expired at attempt limit");
                     }
                 }
             }
@@ -127,14 +137,14 @@ class WebhookJobs {
             statement.setLong(6, claim.version());
             statement.setTimestamp(7, Timestamp.from(now));
             if (statement.executeUpdate() == 1 && exhausted) {
-                LOG.error("Webhook processing exhausted retries: {}", failure);
+                LOG.atError().addKeyValue("reason", failure).log("webhook_retries_exhausted");
             }
         }
     }
 
     enum Completion { PROCESSED, STALE, UNKNOWN_ASSOCIATION, REFETCH }
 
-    Completion complete(Claim claim, ProviderOrder order, PaymentEvidence payment, WebhookEvidenceHandler handler)
+    Completion complete(Claim claim, ProviderOrder order, PaymentEvidence payment, PaymentEvidenceWriter handler)
             throws SQLException {
         try (var connection = database.getConnection()) {
             connection.setAutoCommit(false);
@@ -154,7 +164,20 @@ class WebhookJobs {
                     return Completion.REFETCH;
                 }
                 // The handler must also see extra and wrong-amount captures for the unexpected-capture ledger.
-                handler.apply(connection, aggregate, payment, claim.requestId());
+                // V5 requires top-level ledger writes. Missing timing records only a hold.
+                try {
+                    handler.apply(connection, aggregate, payment, claim.requestId(), "WEBHOOK");
+                } catch (MissingEventTime missing) {
+                    try (var hold = connection.prepareStatement("""
+                            UPDATE payment_orders SET discovery_due_at=now(),
+                                discovery_version=discovery_version+1 WHERE id=? AND status='CREATED'
+                            """)) {
+                        hold.setObject(1, aggregate);
+                        hold.executeUpdate();
+                    }
+                    connection.commit();
+                    throw missing;
+                }
                 if (!markProcessed(connection, claim)) {
                     connection.rollback();
                     return Completion.STALE;

@@ -6,8 +6,8 @@ import in.byw.payment.attempt.AttemptTransition.Aggregate;
 import in.byw.payment.attempt.AttemptTransition.Attempt;
 import in.byw.payment.provider.PaymentProvider.PaymentEvidence;
 import in.byw.payment.provider.PaymentProvider.PaymentStatus;
-import in.byw.payment.webhook.WebhookEvidenceHandler.EvidenceConflict;
-import in.byw.payment.webhook.WebhookEvidenceHandler.MissingEventTime;
+import in.byw.payment.attempt.EvidenceFailure.EvidenceConflict;
+import in.byw.payment.attempt.EvidenceFailure.MissingEventTime;
 import org.junit.jupiter.api.Test;
 
 import static in.byw.payment.attempt.AttemptTransition.*;

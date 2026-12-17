@@ -60,3 +60,4 @@
  .public-items {grid-template-columns:repeat(2,minmax(0,1fr))}
  .public-details input:not([type=checkbox]),.public-details textarea {font-size:16px}
 }
+.public-order {max-width:520px;margin:0 auto;overflow-wrap:anywhere}
