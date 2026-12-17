@@ -32,9 +32,30 @@ A duplicate key stops before any network request. Payment creation starts after 
 
 ## Payment events
 
-[OAPI09](../../DETAILED_PROJECT_DOCS/api/order/OAPI09_PAYMENT_EVENTS.md) currently covers the T035 codec. `events.domain.PaymentEvent` validates typed evidence and arithmetic. `events.adapter.web.PaymentEventCodec` handles strict JSON, UTC representation, canonical field order and SHA-256. Changing the serialization can break deduplication. Run `PaymentEventCodecTest` against both fixed hashes when editing the codec.
+[OAPI09](../../DETAILED_PROJECT_DOCS/api/order/OAPI09_PAYMENT_EVENTS.md) uses the Payment-only route `POST /internal/v1/orders/payment-events` with `PAYMENT_TO_ORDER_KEY` and the shared internal caller budget. `events.domain.PaymentEvent` validates typed evidence and arithmetic. `events.adapter.web.PaymentEventCodec` handles strict JSON, UTC representation, canonical field order and SHA-256. Changing the serialization can break deduplication. Run `PaymentEventCodecTest` against both fixed hashes when editing the codec.
 
-Event ingestion, reconciliation and atomic state changes remain T036 and T037. The codec alone does not expose an endpoint.
+The controller caps the body at 4 KiB. PaymentEventService checks the association, revision, accepted ID, timestamps and financial snapshot. A missing association or conflicting revision can require a Payment read. The first transaction rolls back before that request and the second locks and validates again.
+
+The order lock, processed event insert, order update, audit trigger and first consented notification job share a transaction. Duplicate delivery with the same fingerprint returns 200. Reuse with different evidence returns 409. A definitive failure may reopen an unexpired pending order. A verified capture can complete an expired order. A completed order keeps its original accepted payment and completion time.
+
+## Status and retry
+
+Run the Order service with the sandbox Maven profile and both Spring profiles `sandbox,razorpay-test`. Apply Flyway through V5 before starting it. The lifecycle application services depend on Java interfaces for persistence and remote calls. The existing OrderClients adapter handles scoped HTTP requests. LifecycleRepository runs short PostgreSQL transactions with a three-second statement timeout and two-second lock timeout.
+
+| Route | Behaviour |
+| --- | --- |
+| [GET /api/v1/orders/{orderId}](../../DETAILED_PROJECT_DOCS/api/order/OAPI04_ORDER_STATUS.md) | Returns ORDER_FETCHED with public pricing only. Successful orders use the local receipt. Otherwise read Payment and reread Order once. Stale or unavailable evidence yields UNKNOWN. Invalid evidence yields 502. Remote success alone cannot issue a receipt. |
+| [POST /api/v1/orders/{orderId}/retry](../../DETAILED_PROJECT_DOCS/api/order/OAPI05_PAYMENT_RETRY.md) | Requires an explicit UUIDv4 Idempotency-Key. Returns PAYMENT_RETRY_READY or ORDER_ALREADY_PAID on 200 and PAYMENT_RETRY_PROCESSING on 202. Both public routes reject bodies and query strings. |
+
+Status allows 30 reads per minute per order and remote address. Retry allows five requests per minute per order. Both use a local bounded token bucket with burst five, ten-minute idle expiry and 100,000 keys. Ingress must enforce the documented IP limits and provide a trusted client address. The application ignores untrusted forwarding headers.
+
+Retry verifies the original account with Contributor and requires authoritative retry permission from Payment. Order locks the reservation before the order, checks the version and commits the association before sending a single authorization. The internal key is the durable reservation ID. Payment receives the original pricing, contributorId, lastAppliedPaymentRevision and expiresAt under the existing order ID. A replacement account requires a new order. V5 adds a unique index for one processing retry per order plus indexes for the recovery scans. No financial records are rewritten by the migration.
+
+## Recovery
+
+Every minute RecoveryScheduler scans up to 50 reservations older than five minutes and 100 overdue orders. Each scan resumes by UUID and yields after 15 seconds between items. Reservation version checks protect against competing workers. Before association a stale reservation can safely fail. After association recovery only reads Payment. Retry recovery requires both the exact operation and the aggregate. Missing evidence leaves the reservation unresolved. No worker repeats a payment mutation. The original retry key can be resubmitted to resolve an uncertain operation.
+
+Use structured logs and the `order.lifecycle.steps` metric to follow recovery. Unresolved reservation ages of 15 minutes, 60 minutes and 24 hours emit warning, high and critical signals. Verify the Payment operation and arrange redelivery of the original event when necessary. Never manufacture event IDs, issue a fresh charge to resolve uncertainty or mark an order paid manually. The expiry worker defers unresolved attempts. Only an accepted capture event can issue the local receipt. External alert routing and WhatsApp delivery are separate dependencies.
 
 ## Following a request
 
@@ -42,4 +63,23 @@ Read the JSON console output and filter on the response's `X-Request-ID` using t
 
 ## Tests
 
-CI compiles the core packages against Java 21 with only `java.base` to catch accidental framework and adapter dependencies. Run `mvn clean verify` in this directory for unit and web tests. The PostgreSQL job in [checks.yml](../../.github/workflows/checks.yml) runs `CatalogueRepositoryIT` and `OrderCreationIT` against a fresh migrated database with the sandbox fixtures. Order creation tests write data. Use a disposable database.
+CI compiles the core packages against Java 21 with only `java.base` to catch accidental framework and adapter dependencies. Run `mvn clean verify` in this directory for unit and web tests. The PostgreSQL job in [checks.yml](../../.github/workflows/checks.yml) runs `CatalogueRepositoryIT`, `HistoryRepositoryIT`, `OrderCreationIT`, `LifecycleIT` and `OrderFlowIT` against a fresh migrated database with the sandbox fixtures. Order creation tests write data. Use a disposable database.
+
+## Payment account binding
+
+The [payment account amendment](../../md/CONTRIBUTOR_PAYMENT_ACCOUNT.md) governs eligibility. Order looks up the username before pricing and rechecks the contributor ID after pricing. A missing, ineligible or changed destination stops creation before contacting Payment. Both reads happen outside the database transaction.
+
+V4 requires a UUIDv4 payment_account_id on insert and prevents changing it. Existing orders retain null when the original destination is unknown. This logical reference has no foreign key across services. Payment creation reads paymentAccountId from the saved order. Payment still needs to accept and store it. Checkout and retry revalidate the original account and require a new order if it changed. Captured payments still require reconciliation.
+
+## Private transaction history
+
+Contributor calls GET /internal/v1/contributors/{contributorId}/transactions with optional limit (1–100, default 20) and cursor, or appends /{orderId} for detail. Use CONTRIBUTOR_TO_ORDER_KEY in X-Internal-API-Key and a UUIDv4 X-Request-ID. ORDER_CURSOR_HMAC_KEY protects pagination cursors. Invalid cursors return 400. Unknown, unsuccessful and other contributors' orders return 404 on detail.
+
+The history web adapter passes requests to HistoryService. HistoryRepository filters by owner and success, and projects only consented encrypted fields. The service validates the result and removes the extra pagination row before decryption outside the transaction. Structured logs use requestId. Loopback management defaults to port 9082 (ORDER_MANAGEMENT_PORT). Inspect order.history.steps, order.history.db and order.history.db.errors under /actuator/metrics.
+
+
+OrderFlowIT exercises the Spring controllers and real PostgreSQL with loopback HTTP fixtures for Contributor and Payment. LifecycleIT covers concurrency, stale revisions, failed writes, same-key recovery and late captures. To run this suite, set ORDER_TEST_CLUSTER=disposable-ci, ORDER_TEST_JDBC_URL and ORDER_TEST_PASSWORD for an isolated database with the CI fixtures and roles. Use the same migration and runtime test password as the CI job.
+
+```sh
+mvn -B -Psandbox -Dtest=OrderFlowIT,LifecycleIT,OrderCreationIT,CatalogueRepositoryIT,HistoryRepositoryIT clean package
+```

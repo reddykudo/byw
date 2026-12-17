@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import in.byw.order.catalogue.application.CatalogueFailure;
 import in.byw.order.creation.application.CreationFailure;
+import in.byw.order.lifecycle.application.OrderProblem;
 import java.util.Map;
 import in.byw.order.history.adapter.web.HistoryController;
 import in.byw.order.history.application.HistoryReader;
@@ -38,6 +39,11 @@ class ApiExceptionHandler {
         if (failure instanceof CatalogueFailure.InvalidEstimate) return error(HttpStatus.BAD_GATEWAY, "INVALID_UPSTREAM_RESPONSE");
         if (failure instanceof CatalogueFailure.Timeout) return error(HttpStatus.GATEWAY_TIMEOUT, "DEADLINE_EXCEEDED");
         return error(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE");
+    }
+
+    @ExceptionHandler(OrderProblem.class)
+    ResponseEntity<ApiResponse<Void>> lifecycleFailure(OrderProblem problem) {
+        return error(HttpStatus.valueOf(problem.status), problem.getMessage());
     }
 
     @ExceptionHandler(CreationFailure.class)

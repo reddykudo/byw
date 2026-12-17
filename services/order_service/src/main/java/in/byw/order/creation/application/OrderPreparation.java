@@ -55,7 +55,7 @@ public class OrderPreparation {
         long price = authoritative.priceInPaise();
         long commission = BigDecimal.valueOf(price).multiply(BigDecimal.valueOf(commissionRateBps, 4))
                 .setScale(0, RoundingMode.HALF_UP).longValueExact();
-        Instant createdAt = clock.instant();
+        Instant createdAt = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         return new Snapshot(authoritative, commissionRateBps, commission, price - commission,
                 createdAt, createdAt.plus(Duration.ofMinutes(30)));
     }

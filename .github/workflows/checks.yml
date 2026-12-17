@@ -21,7 +21,7 @@ jobs:
           classes=$(mktemp -d)
           javac --release 21 --limit-modules java.base -classpath "$classes" -d "$classes" \
             application/*.java catalogue/{domain,application}/*.java \
-            creation/{domain,application}/*.java history/{domain,application}/*.java events/domain/*.java
+            creation/{domain,application}/*.java history/{domain,application}/*.java events/{domain,application}/*.java lifecycle/{domain,application}/*.java
       - run: mvn --batch-mode verify
         working-directory: services/${{ matrix.service }}
       - run: mvn --batch-mode -Psandbox -DskipTests package
@@ -73,7 +73,7 @@ jobs:
           export ORDER_TEST_JDBC_URL="jdbc:postgresql://$database_ip:5432/order_db"
           export ORDER_TEST_PASSWORD=ci-placeholder
           export ORDER_TEST_CLUSTER=disposable-ci
-          mvn -B -Psandbox -f services/order_service/pom.xml -Dtest=OrderCreationIT,CatalogueRepositoryIT,HistoryRepositoryIT test
+          mvn -B -Psandbox -f services/order_service/pom.xml -Dtest=OrderCreationIT,CatalogueRepositoryIT,HistoryRepositoryIT,LifecycleIT,OrderFlowIT test
           export PAYMENT_TEST_JDBC_URL="jdbc:postgresql://$database_ip:5432/payment_db"
           export PAYMENT_TEST_PASSWORD=ci-placeholder
           export PAYMENT_TEST_CLUSTER=disposable-ci

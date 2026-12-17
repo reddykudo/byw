@@ -65,8 +65,8 @@ class HistoryRepositoryIT {
 
     @Test
     void scopesReadsUsesPostgresTieOrderAndMasksBeforeReturningFromSql() throws Exception {
-        UUID high = UUID.fromString("ffffffff-1111-4111-8111-111111111111");
-        UUID low = UUID.fromString("00000000-1111-4111-8111-111111111111");
+        UUID high = new UUID(owner.getMostSignificantBits() | Long.MIN_VALUE, owner.getLeastSignificantBits());
+        UUID low = new UUID(owner.getMostSignificantBits() & Long.MAX_VALUE, owner.getLeastSignificantBits());
         UUID pending = UUID.randomUUID();
         insert(high, true, false, new byte[]{1});
         insert(low, true, true, encryption.encrypt(low, "name", "Shared fixture"));

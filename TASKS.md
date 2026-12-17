@@ -34,19 +34,19 @@ Gate: owner isolation, authentication and profile tests pass.
 
 ## M03 — Catalogue and pricing
 - [ ] T019 Seed global items and commission through audited operator workflow.
-- [ ] T020 OAPI01 catalogue.
+- [x] T020 OAPI01 catalogue.
 - [x] T021 Payment fee estimate and overflow-safe fixed point tests.
-- [ ] T022 OAPI02 price preview with validated internal client.
+- [x] T022 OAPI02 price preview with validated internal client.
 
 Gate: exact paise arithmetic, no writes on preview, changed price cases tested.
 
 ## M04 — Order and payment creation
 - [x] T023 Order request validation, consent encryption and snapshot calculation.
-- [ ] T024 Permanent idempotency reservation and atomic order creation.
+- [x] T024 Permanent idempotency reservation and atomic order creation.
 - [x] T025 PaymentProvider boundary and fake adapter.
 - [ ] T026 Payment aggregate creation and unique association, version-fenced claim.
 - [ ] T027 Razorpay sandbox adapter create/fetch, validate provider responses; verify docs and sandbox behaviour.
-- [ ] T028 OAPI03 orchestration, association persistence and uncertain response recovery.
+- [x] T028 OAPI03 orchestration, association persistence and uncertain response recovery.
 
 Gate: one aggregate per order, no network in tx, no blind provider recreation.
 
@@ -58,24 +58,24 @@ Gate: one aggregate per order, no network in tx, no blind provider recreation.
 - [ ] T033 Immutable financial ledger, unexpected capture and fee adjustment handling.
 - [ ] T034 Atomic payment revision/event/outbox and durable delivery worker.
 - [x] T035 OAPI09 strict event DTOs and canonical fingerprint golden vectors.
-- [ ] T036 OAPI09 association/snapshot/revision validation and recovery outside tx.
-- [ ] T037 OAPI09 atomic state/job/audit/dedup commit, late success and rollback tests.
+- [x] T036 OAPI09 association/snapshot/revision validation and recovery outside tx.
+- [x] T037 OAPI09 atomic state/job/audit/dedup commit, late success and rollback tests.
 
 Gate: callback/webhook races, duplicate events and capture conflicts pass; no duplicate entitlement.
 
 ## M06 — Status, retry and recovery
 - [ ] T038 Payment aggregate status and exact retry operation status.
-- [ ] T039 OAPI04 read-only status/receipt and fail-closed checkout.
+- [x] T039 OAPI04 read-only status/receipt and fail-closed checkout.
 - [ ] T040 Payment atomic retry authorization and processing unique index.
-- [ ] T041 OAPI05 retry orchestration and same-key recovery.
-- [ ] T042 Expiry scheduler and unresolved payment reconciliation.
+- [x] T041 OAPI05 retry orchestration and same-key recovery.
+- [x] T042 Expiry scheduler and unresolved payment reconciliation.
 - [ ] T043 Stale idempotency/outbox/webhook recovery and operator escalation.
 
 Gate: lost responses, expiry races, no successful regression, no unsafe retry.
 
 ## M07 — History and notifications
-- [ ] T044 OAPI07 cursor list and consent-first projection.
-- [ ] T045 OAPI08 own transaction detail.
+- [x] T044 OAPI07 cursor list and consent-first projection.
+- [x] T045 OAPI08 own transaction detail.
 - [ ] T046 Payment batch financial summary and dashboard summary.
 - [ ] T047 CAPI16/17/18 enrichment and exact ID/owner checks.
 - [ ] T048 WhatsApp worker with fake adapter, consent, unique job, safe retry/UNKNOWN.
@@ -229,3 +229,22 @@ Task ID | status (pending/in progress/blocked/done) | commit or changed files | 
 - V5 adds encrypted bank destinations, single-active uniqueness, restricted runtime grants, history protection and state-only audit. The private interceptor gained a separate, optional operator scope because the baseline only supported manual DB operators. Eligibility now reads authoritative records by ID or username. No provider operation or settlement code.
 - Fresh disposable PostgreSQL applied and validated all five migrations. Runtime privilege checks, scripts/compile-core.sh and offline Maven sandbox clean verify passed. 105 tests passed, 0 skipped, including 10 account integration tests and 2 sandbox regression tests. A forced constraint failure initially exposed masked fields in PostgreSQL error detail. A scoped runtime logging change removed that detail. Final application and database log checks passed.
 - Existing deployments need V5, the documented PostgreSQL role settings, sandbox operator credentials and a restart. Downstream work remains for Order and Payment to decode the new eligibility response, freeze the logical paymentAccountId and revalidate new attempts while preserving capture reconciliation. The prior Order decoder still expects SANDBOX_ELIGIBILITY_FETCHED. No changes to those services in this task.
+
+## Order sandbox update, 2026-12-17
+
+- T024/T028 remain partial. The revised Contributor payment account contract supersedes the sandbox eligibility response. V4 preserves legacy orders and requires an immutable payment account reference for new orders. Payment still needs to accept and persist paymentAccountId. Retry authorization and uncertain response recovery remain open.
+- T044/T045 implemented in Order. Scoped history list and detail enforce ownership, successful status and consent. Payment enrichment remains a downstream dependency.
+- Order verification used a disposable PostgreSQL database. Maven offline clean verify passed 98 tests. The sandbox package run with OrderCreationIT, CatalogueRepositoryIT and HistoryRepositoryIT passed 6 tests. No failures, errors or skips. Flyway V1–V4 validation, infra/check-order.sql and the restricted Java 21 core compile passed. HTTP checks covered private history access, missing detail, metrics and rejection of an ineligible contributor. Payment creation used a stub.
+
+
+## Order lifecycle sandbox verification, 2026-12-17
+
+This entry supersedes earlier partial Order implementation notes. Checked items cover the Order side against the documented contracts. Payment provider behaviour and cross-service release are separate gates.
+
+- T020/T022/T024/T028 implemented for Order. Catalogue, pricing, permanent reservation, encrypted details, committed account binding, creation and recovery use OAPI01–03 and the contributor payment account amendment. PostgreSQL microsecond timestamp precision keeps expiry comparisons stable.
+- T036/T037 implemented. OAPI09 enforces scoped access, canonical deduplication, snapshot and revision checks, late success, audit and one consented job in the same transaction. Failure injection verified rollback.
+- T039/T041/T042 implemented. OAPI04 and OAPI05 use original-account eligibility, public projections, local receipts, explicit retries and exact-operation recovery. The expiry job defers unresolved payments. The bounded in-process budget follows the existing service approach without adding the proposed Bucket4j dependency.
+- T043 remains shared. Order recovers reservations using version checks and logs escalation signals. Payment outbox/webhook recovery and external operator alert delivery are separate. T046/T047 financial summaries belong to Payment and Contributor per DETAILED_PROJECT_DOCS/api/payment/08_FINANCIAL_SUMMARIES.md. T048 notification delivery remains separate from atomic enqueue.
+- V5__order_recovery.sql adds processing retry uniqueness and recovery scan indexes. Flyway migrated and validated V1–V5 on a disposable PostgreSQL cluster. infra/check-order.sql passed as order_migration. History test identifiers now vary across runs to avoid fixture collisions.
+- Verification passed with Java 21 java.base-only core compilation, Maven offline clean verify (103 tests) and the sandbox clean package PostgreSQL suite (23 tests). Zero failures, errors or skips in the final runs. Packaged loopback checks returned health UP, missing order 404, unauthenticated payment event 401 and lifecycle metrics 200. Both scheduler scans ran.
+- OrderFlowIT used HTTP fixtures for Contributor and Payment. Real Payment still needs immutable paymentAccountId storage, aggregate status, retry authorization, exact retry lookup and event delivery. No live provider or settlement operation was run.

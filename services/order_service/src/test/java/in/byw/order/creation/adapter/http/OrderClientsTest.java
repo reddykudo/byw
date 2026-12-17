@@ -119,4 +119,23 @@ class OrderClientsTest {
         assertEquals(orderId.toString(), idempotency.get());
         assertEquals("p".repeat(43), key.get());
     }
+
+    @Test
+    void exactRetryLookupUsesPaymentCredentialAndValidatesOperationEnvelope() {
+        UUID operation = UUID.randomUUID();
+        UUID order = UUID.randomUUID();
+        UUID aggregate = UUID.randomUUID();
+        String data = """
+                {"retryOperationId":"%s","orderId":"%s","paymentOrderId":"%s","operationStatus":"COMPLETED"}
+                """.formatted(operation, order, aggregate);
+        response.set(envelope("PAYMENT_RETRY_OPERATION_FETCHED", data));
+        var result = clients.operation(operation, requestId, () -> Duration.ofSeconds(5));
+        assertEquals(operation, result.retryOperationId());
+        assertEquals(aggregate, result.paymentOrderId());
+        assertEquals("p".repeat(43), key.get());
+        assertEquals("", requestBody.get());
+        response.set(envelope("PAYMENT_ORDER_FETCHED", data));
+        assertThrows(in.byw.order.lifecycle.application.OrderProblem.class,
+                () -> clients.operation(operation, requestId, () -> Duration.ofSeconds(5)));
+    }
 }

@@ -1,5 +1,9 @@
 package in.byw.order.creation.adapter.http;
 
+import in.byw.order.lifecycle.application.PaymentGateway;
+import in.byw.order.lifecycle.application.OrderProblem;
+import in.byw.order.lifecycle.domain.Order;
+import in.byw.order.lifecycle.domain.Aggregate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import in.byw.order.api.ApiResponse;
@@ -27,11 +31,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Component
 @Profile("sandbox & razorpay-test")
-public class OrderClients implements OrderGateway {
+public class OrderClients implements OrderGateway, PaymentGateway {
     private static final Logger logger = LoggerFactory.getLogger(OrderClients.class);
 
     private static void step(String step) {
-        logger.atDebug().addKeyValue("layer", "client").addKeyValue("operation", "createOrder")
+        logger.atDebug().addKeyValue("layer", "client").addKeyValue("operation", "orderClient")
                 .addKeyValue("step", step).log("order_step");
     }
 
@@ -63,11 +67,8 @@ public class OrderClients implements OrderGateway {
         }
     }
 
-    private record PaymentPricing(long appreciationAmountInPaise, long commissionAmountInPaise,
-                                  long contributorEntitlementInPaise, long estimatedGatewayFeeInPaise,
-                                  long estimatedGatewayTaxInPaise, long totalPayableInPaise, String currency) {}
     private record PaymentRequest(UUID orderId, UUID contributorId, UUID paymentAccountId,
-                                  PaymentPricing pricing, Instant expiresAt) {}
+                                  Order.Amounts pricing, Instant expiresAt) {}
 
     @Override
     public Eligibility eligibility(String username, String requestId, Deadline deadline) {
@@ -119,7 +120,7 @@ public class OrderClients implements OrderGateway {
         step("buildPaymentRequest");
         var snapshot = order.snapshot();
         var price = snapshot.pricing();
-        var pricing = new PaymentPricing(price.priceInPaise(), snapshot.commissionAmountInPaise(),
+        var pricing = new Order.Amounts(price.priceInPaise(), snapshot.commissionAmountInPaise(),
                 snapshot.contributorEntitlementInPaise(), price.estimatedGatewayFeeInPaise(),
                 price.estimatedGatewayTaxInPaise(), price.totalPayableInPaise(), price.currency());
         var body = new PaymentRequest(order.orderId(), order.contributorId(), order.paymentAccountId(),
@@ -152,15 +153,92 @@ public class OrderClients implements OrderGateway {
         }
         step("validateCheckout");
         var checkout = result.checkout();
-        if (checkout != null && (!"RAZORPAY".equals(checkout.provider()) || !"INR".equals(checkout.currency())
-                || checkout.amountInPaise() != price.totalPayableInPaise() || checkout.keyId() == null
-                || !checkout.keyId().matches("rzp_test_[A-Za-z0-9]+") || checkout.providerOrderId() == null
-                || !checkout.providerOrderId().matches("order_[A-Za-z0-9]{1,94}"))) {
+        if (checkout != null && !Aggregate.validCheckout(checkout, price.totalPayableInPaise())) {
             step("upstreamFailure");
             throw new CreationFailure(CreationFailure.Reason.INVALID_RESPONSE);
         }
         step("responseAccepted");
         return result;
+    }
+
+    private HttpRequest.Builder paymentRequest(String path, String requestId, Deadline deadline, int seconds) {
+        return HttpRequest.newBuilder(payment.resolve("/internal/v1/payments/" + path))
+                .header("X-Internal-API-Key", paymentKey).header("X-Request-ID", requestId)
+                .timeout(timeout(deadline, seconds));
+    }
+
+    private HttpResponse<byte[]> readPayment(String path, String requestId, Deadline deadline) {
+        var response = send(paymentRequest(path, requestId, deadline, 5).build());
+        if (response.statusCode() == 404 || response.statusCode() >= 500) {
+            throw new CreationFailure(CreationFailure.Reason.UNAVAILABLE);
+        }
+        return response;
+    }
+
+    @Override
+    public Aggregate fetch(UUID orderId, String requestId, Deadline deadline) {
+        step("readPaymentAggregate");
+        var response = readPayment("orders/by-order/" + orderId, requestId, deadline);
+        ApiResponse<Aggregate> result = decode(response, new TypeReference<>() {});
+        // Missing zero-valued fees must never pass snapshot comparison.
+        var data = mapper.readTree(response.body()).path("data");
+        if (data.path("pricing").size() != 7 || !data.has("checkout") || !data.has("acceptedPayment")) {
+            throw OrderProblem.invalidPayment();
+        }
+        if (response.statusCode() != 200 || !"PAYMENT_ORDER_FETCHED".equals(result.code())) {
+            throw OrderProblem.invalidPayment();
+        }
+        return result.data();
+    }
+
+    @Override
+    public Operation operation(UUID reservationId, String requestId, Deadline deadline) {
+        step("readRetryOperation");
+        var response = readPayment("retry-operations/" + reservationId, requestId, deadline);
+        ApiResponse<Operation> result = decode(response, new TypeReference<>() {});
+        if (response.statusCode() != 200 || !"PAYMENT_RETRY_OPERATION_FETCHED".equals(result.code())
+                || result.data().paymentOrderId() == null) throw OrderProblem.invalidPayment();
+        return result.data();
+    }
+
+    private record RetryRequest(UUID contributorId, Order.Amounts pricing, long lastAppliedPaymentRevision,
+                                Instant expiresAt) {}
+
+    @Override
+    public Retry authorize(Order order, UUID reservationId, String requestId, Deadline deadline) {
+        step("authorizePaymentRetry");
+        var body = new RetryRequest(order.contributorId(), order.amounts(), order.revision(), order.expiresAt());
+        var request = paymentRequest("orders/by-order/" + order.id() + "/retry", requestId, deadline, 15)
+                .header("Idempotency-Key", reservationId.toString()).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(mapper.writeValueAsBytes(body))).build();
+        var response = send(request);
+        if (response.statusCode() == 409) {
+            try {
+                var error = mapper.readTree(response.body());
+                String code = error.path("code").asString("");
+                if (error.path("success").isBoolean() && !error.path("success").asBoolean()) {
+                    switch (code) {
+                        case "CHECKOUT_ALREADY_AVAILABLE", "PAYMENT_RETRY_NOT_ALLOWED", "PAYMENT_RETRY_IN_PROGRESS" ->
+                                throw OrderProblem.conflict(code);
+                        case "PAYMENT_ORDER_EXPIRED" -> throw OrderProblem.conflict("ORDER_EXPIRED");
+                    }
+                }
+            } catch (JacksonException invalid) {
+                throw OrderProblem.invalidPayment();
+            }
+            throw OrderProblem.invalidPayment();
+        }
+        ApiResponse<Retry> result = decode(response, new TypeReference<>() {});
+        var reply = result.data();
+        if (response.statusCode() == 202 && "PAYMENT_RETRY_PROCESSING".equals(result.code())
+                && "PROCESSING".equals(reply.paymentStatus()) && reply.checkout() == null
+                && reply.acceptedPayment() == null) return reply;
+        if (response.statusCode() == 200) {
+            if ("PAYMENT_RETRY_AUTHORIZED".equals(result.code()) && "CHECKOUT_READY".equals(reply.paymentStatus())) return reply;
+            if ("PAYMENT_ALREADY_SUCCESSFUL".equals(result.code()) && "SUCCESSFUL".equals(reply.paymentStatus())
+                    && reply.checkout() == null && reply.acceptedPayment() != null) return reply;
+        }
+        throw OrderProblem.invalidPayment();
     }
 
     private Duration timeout(Deadline deadline, int seconds) {
@@ -171,7 +249,10 @@ public class OrderClients implements OrderGateway {
 
     private HttpResponse<byte[]> send(HttpRequest request) {
         try {
-            return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            logger.atDebug().addKeyValue("layer", "client").addKeyValue("method", request.method())
+                    .addKeyValue("status", response.statusCode()).log("upstream_response");
+            return response;
         } catch (HttpTimeoutException timeout) {
             step("upstreamFailure");
             throw new CreationFailure(CreationFailure.Reason.TIMEOUT);
