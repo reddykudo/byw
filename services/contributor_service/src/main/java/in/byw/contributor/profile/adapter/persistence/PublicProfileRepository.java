@@ -1,5 +1,6 @@
 package in.byw.contributor.profile.adapter.persistence;
 
+import in.byw.contributor.profile.application.PublicPictureService;
 import in.byw.contributor.profile.application.PublicProfile;
 import in.byw.contributor.profile.application.PublicProfiles;
 import java.sql.SQLException;
@@ -15,7 +16,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 @Profile("sandbox")
-class PublicProfileRepository implements PublicProfiles {
+class PublicProfileRepository implements PublicProfiles, PublicPictureService.Ownership {
     private static final Logger logger = LoggerFactory.getLogger(PublicProfileRepository.class);
 
     private static final String SELECT_PUBLIC_PROFILE = """
@@ -92,4 +93,23 @@ class PublicProfileRepository implements PublicProfiles {
 
     private record UUIDProjection(java.util.UUID contributorId, String username, String fullName,
                                   String profilePictureUrl, String biography, PublicProfile.Category category) {}
+
+    @Override
+    public boolean isPublic(String key) {
+        logger.atDebug().addKeyValue("operation", "publicPicture").log("checking_picture_visibility");
+        String sql = """
+                SELECT 1 FROM contributor_profiles p JOIN contributors c ON c.id = p.contributor_id
+                WHERE p.profile_picture_key = ? AND p.deleted_at IS NULL
+                  AND c.status = 'ACTIVE' AND c.deleted_at IS NULL LIMIT 1
+                """;
+        try (var connection = database.getConnection();
+             var statement = connection.prepareStatement(sql)) {
+            statement.setString(1, key);
+            try (var rows = statement.executeQuery()) {
+                return rows.next();
+            }
+        } catch (SQLException failure) {
+            throw new UncategorizedSQLException("Check public picture", null, failure);
+        }
+    }
 }

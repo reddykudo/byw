@@ -10,6 +10,10 @@ import in.byw.order.lifecycle.application.*;
 import in.byw.order.lifecycle.domain.Aggregate;
 import in.byw.order.lifecycle.domain.Order;
 import in.byw.order.privacy.FieldEncryption;
+import in.byw.order.whatsapp.adapter.persistence.WhatsAppRepository;
+import in.byw.order.whatsapp.application.NotificationStore;
+import in.byw.order.whatsapp.application.WhatsAppSender;
+import in.byw.order.whatsapp.application.WhatsAppService;
 import java.sql.DriverManager;
 import java.time.*;
 import java.util.*;
@@ -397,5 +401,102 @@ class LifecycleIT {
         when(payments.fetch(orderId, requestId, deadline)).thenReturn(bad);
         assertEquals(502, assertThrows(OrderProblem.class, () -> status.fetch(orderId, requestId, deadline)).status);
         assertEquals(snapshot, store.read(orderId));
+    }
+
+    // Use a separate due time so other test orders in the same database never get claimed.
+    private final Instant due = Instant.parse("2001-01-01T00:00:00Z");
+    private final WhatsAppRepository jobs = new WhatsAppRepository(database);
+
+    private void scheduleNotification() throws Exception {
+        create(true, false);
+        bind(true);
+        process(success(2));
+        editFixture("UPDATE whatsapp_notification_jobs SET next_attempt_at='2001-01-01T00:00:00Z' WHERE order_id=?");
+    }
+
+    private void editFixture(String sql) throws Exception {
+        try (var connection = DriverManager.getConnection(url, "order_migration", password);
+             var statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, orderId);
+            assertEquals(1, statement.executeUpdate());
+        }
+    }
+
+    private String notificationState() {
+        try (var connection = database.getConnection();
+             var statement = connection.prepareStatement("""
+                     SELECT status, attempt_count, last_error_code, provider_message_id
+                     FROM whatsapp_notification_jobs WHERE order_id=?
+                     """)) {
+            statement.setObject(1, orderId);
+            try (var rows = statement.executeQuery()) {
+                assertTrue(rows.next());
+                return rows.getString(1) + ":" + rows.getInt(2) + ":" + rows.getString(3) + ":" + rows.getString(4);
+            }
+        } catch (Exception failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    private WhatsAppService worker(Instant time, WhatsAppSender sender) {
+        var encryption = new FieldEncryption(1, Map.of(1, new byte[32]));
+        return new WhatsAppService(jobs, sender, (id, bytes) -> encryption.decrypt(id, "phone", bytes),
+                Clock.fixed(time, ZoneOffset.UTC), Duration.ofSeconds(60),
+                List.of(Duration.ofMinutes(1), Duration.ofMinutes(5)), step -> {});
+    }
+
+    @Test
+    void twoWorkersSendOnceAfterCommitEvenWithoutSharingConsent() throws Exception {
+        scheduleNotification();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var service = worker(due, (phone, amount) -> {
+            assertEquals("PROCESSING:1:null:null", notificationState());
+            assertEquals("+919876543210", phone);
+            assertEquals(10242, amount);
+            calls.incrementAndGet();
+            return new WhatsAppSender.Result(WhatsAppSender.Outcome.ACCEPTED, "wamid.fixture");
+        });
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(service::runOnce);
+            var second = pool.submit(service::runOnce);
+            first.get();
+            second.get();
+        }
+        service.runOnce();
+        assertEquals(1, calls.get());
+        assertEquals("SENT:1:null:wamid.fixture", notificationState());
+    }
+
+    @Test
+    void retryRechecksConsentBeforeDecryption() throws Exception {
+        scheduleNotification();
+        worker(due, (phone, amount) -> new WhatsAppSender.Result(WhatsAppSender.Outcome.SAFE_RETRY, null)).runOnce();
+        assertTrue(jobs.claim(due.plusSeconds(59), due.plusSeconds(119)).isEmpty());
+        editFixture("UPDATE order_appreciator_details SET whatsapp_consent=false, phone_encrypted='x' WHERE order_id=?");
+        worker(due.plusSeconds(60), (phone, amount) -> fail("no consent")).runOnce();
+        assertEquals("FAILED:2:NOT_ELIGIBLE:null", notificationState());
+        assertEquals("SUCCESSFUL", store.read(orderId).status());
+    }
+
+    @Test
+    void expiredLeasesAndStaleVersionsCannotFinalizeOrResend() throws Exception {
+        scheduleNotification();
+        var job = jobs.claim(due, due.plusSeconds(60)).orElseThrow();
+        var stale = new NotificationStore.Job(job.id(), orderId, 1, job.version()-1, job.lockedUntil());
+        assertFalse(jobs.finish(stale, due, NotificationStore.Status.SENT, null, "wamid.late", null));
+        assertFalse(jobs.finish(job, due.plusSeconds(60), NotificationStore.Status.SENT, null, "wamid.late", null));
+        worker(due.plusSeconds(60), (phone, amount) -> fail("lease expired")).runOnce();
+        assertEquals("UNKNOWN:1:LEASE_EXPIRED:null", notificationState());
+        assertTrue(jobs.claim(due.plusSeconds(600), due.plusSeconds(660)).isEmpty());
+        assertEquals("SUCCESSFUL", store.read(orderId).status());
+    }
+
+    @Test
+    void corruptPhoneDoesNotSendOrChangeSuccessfulOrder() throws Exception {
+        scheduleNotification();
+        editFixture("UPDATE order_appreciator_details SET phone_encrypted='x' WHERE order_id=?");
+        worker(due, (phone, amount) -> fail("invalid phone")).runOnce();
+        assertEquals("FAILED:1:PHONE_UNAVAILABLE:null", notificationState());
+        assertEquals("SUCCESSFUL", store.read(orderId).status());
     }
 }

@@ -83,3 +83,37 @@ OrderFlowIT exercises the Spring controllers and real PostgreSQL with loopback H
 ```sh
 mvn -B -Psandbox -Dtest=OrderFlowIT,LifecycleIT,OrderCreationIT,CatalogueRepositoryIT,HistoryRepositoryIT clean package
 ```
+
+## WhatsApp acknowledgement (T048)
+
+Order owns acknowledgement jobs under O05 and OAPI09. The payment event transaction already enqueues at most one row per successful order with separate WhatsApp consent and a phone. The feature adds no API or schema changes. The worker is disabled by default. Existing eligible orders continue to queue while the worker is off.
+
+- `whatsapp/application` defines the storage and sender ports. WhatsAppService checks eligibility on every attempt, decrypts only the phone with the original order ID and phone purpose, and applies the retry policy.
+- `whatsapp/adapter/persistence` claims one due job with SKIP LOCKED using the sandbox data source's default auto-commit. The connection closes before the eligibility read, decryption and HTTP call. Job ID, version, state and lease fence completion.
+- `whatsapp/adapter/http` implements an optional Meta Cloud API sender. [Meta template message contract](https://www.postman.com/meta/whatsapp-business-platform/request/o65u5m5/send-message-template-text). Only the recipient and total paid in INR are used as order-specific data. No name, note, financial account, or order URL is forwarded.
+- `whatsapp/configuration` wires Spring scheduling, the injected clock, encryption, structured steps and the `order.whatsapp.steps` metric. No raw payloads, phone numbers, message IDs, tokens or provider exceptions belong in logs.
+
+### Test configuration
+
+Use only a disposable sandbox with test orders, the sandbox and razorpay-test profiles, a Meta test sender and an authorized test recipient. Check all pending jobs before enabling because they become eligible for dispatch immediately. A sandbox Spring profile cannot itself identify a live Meta token. Keep the worker off on shared or production databases.
+
+Set these values privately on Order Service. Restart after changes.
+
+| Variable | Value |
+|---|---|
+| WHATSAPP_ENABLED | false by default. Set true only for an explicit provider test |
+| WHATSAPP_GRAPH_VERSION | Supported version for your Meta app including the v prefix |
+| WHATSAPP_PHONE_NUMBER_ID | Numeric test sender phone number ID |
+| WHATSAPP_ACCESS_TOKEN | Secret test credential with WhatsApp messaging permission |
+| WHATSAPP_TEMPLATE | Approved acknowledgement template name |
+| WHATSAPP_LANGUAGE | Exact locale approved for the template |
+| WHATSAPP_MAX_ATTEMPTS | 3 by default, range 1–3 |
+| WHATSAPP_RETRY_DELAYS | 1m,5m |
+| WHATSAPP_PROCESSING_TIMEOUT | 60s default, minimum 10s |
+| WHATSAPP_POLL_INTERVAL | 2s fixed delay, one job per poll |
+
+The template must have exactly one positional body text parameter for the total paid, including applicable charges. Suggested wording for approval is “Thank you for your appreciation through ARSR. Your payment of INR {{1}} was successful.” Template approval, provider selection (OPEN-09), test account setup and outbound HTTPS connectivity to graph.facebook.com from Order are external dependencies. The proposed private AWS subnet will require an authorized outbound path. No public ingress is required for sending.
+
+SENT means provider acceptance with a message ID. Delivery and read receipts are outside this integration. Explicit structured throttling or connection setup failure can retry. Permanent rejection, invalid ciphertext, lost consent and exhaustion stop the job as FAILED. An ambiguous response, timeout after submission, or expired lease results in UNKNOWN. Investigate with the provider before considering any manual recovery. Never reset UNKNOWN automatically. Notification failure never changes a successful order.
+
+Tests use deterministic sender fixtures, a loopback HTTP server and disposable PostgreSQL. The existing LifecycleIT command above includes the worker concurrency, lease, consent and encryption checks. Keep WHATSAPP_ENABLED unset for regression tests.

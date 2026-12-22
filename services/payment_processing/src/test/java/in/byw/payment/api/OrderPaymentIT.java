@@ -55,6 +55,9 @@ class OrderPaymentIT {
                 "--management.server.port=0");
         var environment = builder.environment();
         environment.clear();
+        environment.put("APP_TRUSTED_INGRESS","true");
+        environment.put("SERVER_FORWARDHEADERSSTRATEGY","native");
+        environment.put("SERVER_TOMCAT_REMOTEIP_INTERNALPROXIES","127.0.0.1/32");
         environment.put("ORDER_DB_URL",System.getenv("ORDER_TEST_JDBC_URL"));
         environment.put("ORDER_DB_PASSWORD",System.getenv("ORDER_TEST_PASSWORD"));
         environment.put("PAYMENT_BASE_URL","http://127.0.0.1:"+port);
@@ -145,9 +148,23 @@ class OrderPaymentIT {
             var result = call(client,path,null,200);
             assertEquals("SUCCESSFUL",result.path("status").asString());
             assertEquals(10242,result.at("/receipt/totalPaidInPaise").longValue());
+            verifyClientBudgets(client, path);
         } finally {
             fixture.stop(0);
             if (order != null) { order.destroy(); order.waitFor(); }
         }
+    }
+
+    private void verifyClientBudgets(HttpClient client, String path) throws Exception {
+        String requestId = UUID.randomUUID().toString();
+        var request = HttpRequest.newBuilder(URI.create(path)).header("X-Request-ID", requestId);
+        request.setHeader("X-Forwarded-For", "192.0.2.1");
+        for (int index = 0; index < 6; index++) {
+            var response = client.send(request.build(), HttpResponse.BodyHandlers.discarding());
+            assertEquals(index < 5 ? 200 : 429, response.statusCode());
+            assertEquals(requestId, response.headers().firstValue("X-Request-ID").orElseThrow());
+        }
+        request.setHeader("X-Forwarded-For", "192.0.2.2");
+        assertEquals(200, client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode());
     }
 }

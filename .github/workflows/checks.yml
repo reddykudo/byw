@@ -14,6 +14,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Compile Contributor core without frameworks
+        if: matrix.service == 'contributor_service'
+        run: sh services/contributor_service/scripts/compile-core.sh
       - name: Compile Payment domain and application without frameworks
         if: matrix.service == 'payment_processing'
         run: bash services/payment_processing/scripts/check-core.sh
@@ -24,7 +27,7 @@ jobs:
           classes=$(mktemp -d)
           javac --release 21 --limit-modules java.base -classpath "$classes" -d "$classes" \
             application/*.java catalogue/{domain,application}/*.java \
-            creation/{domain,application}/*.java history/{domain,application}/*.java events/{domain,application}/*.java lifecycle/{domain,application}/*.java
+            creation/{domain,application}/*.java history/{domain,application}/*.java events/{domain,application}/*.java lifecycle/{domain,application}/*.java whatsapp/application/*.java
       - run: mvn --batch-mode verify
         working-directory: services/${{ matrix.service }}
       - run: mvn --batch-mode -Psandbox -DskipTests package
@@ -50,7 +53,7 @@ jobs:
           # Disposable runner, isolated network, no host ports.
           sed 's/=$/=ci-placeholder/' .env.example > .env
           docker compose config --quiet
-          docker compose up --wait
+          docker compose up --wait postgres
           docker compose exec -T postgres sh -s < infra/check-isolation.sh
       - uses: actions/setup-java@v4
         with:
@@ -76,10 +79,29 @@ jobs:
           export ORDER_TEST_JDBC_URL="jdbc:postgresql://$database_ip:5432/order_db"
           export ORDER_TEST_PASSWORD=ci-placeholder
           export ORDER_TEST_CLUSTER=disposable-ci
-          mvn -B -Psandbox -f services/order_service/pom.xml -Dtest=OrderCreationIT,CatalogueRepositoryIT,HistoryRepositoryIT,LifecycleIT,OrderFlowIT test
+          mvn -B -Psandbox -f services/order_service/pom.xml -Dtest=OrderCreationIT,CatalogueRepositoryIT,HistoryRepositoryIT,LifecycleIT,OrderFlowIT package
           export PAYMENT_TEST_JDBC_URL="jdbc:postgresql://$database_ip:5432/payment_db"
           export PAYMENT_TEST_PASSWORD=ci-placeholder
           export PAYMENT_TEST_CLUSTER=disposable-ci
+          # Clone the empty migrated queue before other fixtures create pending events.
+          docker compose exec -T postgres psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < infra/checkout-fixture.sql
           # Exercise worker claims before the duplicate-inbox test leaves a pending event.
           mvn -B -Psandbox -f services/payment_processing/pom.xml -Dtest=WebhookJobsIT test
           mvn -B -Psandbox -f services/payment_processing/pom.xml -Dtest=WebhookInboxIT,PaymentCreationIT,PaymentAttemptIT,PaymentFlowIT,FinancialSummaryIT test
+
+      - name: Verify checkout and Contributor against disposable databases
+        run: |
+          database_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q postgres)")
+          export ORDER_TEST_JDBC_URL="jdbc:postgresql://$database_ip:5432/order_db"
+          export PAYMENT_TEST_JDBC_URL="jdbc:postgresql://$database_ip:5432/checkout_fixture"
+          export ORDER_TEST_PASSWORD=ci-placeholder PAYMENT_TEST_PASSWORD=ci-placeholder
+          export ORDER_TEST_CLUSTER=disposable-ci PAYMENT_TEST_CLUSTER=disposable-ci ORDER_PAYMENT_E2E=disposable-ci
+          mvn -B -Psandbox -f services/payment_processing/pom.xml -Dtest=OrderPaymentIT test
+          export CONTRIBUTOR_TEST_CLUSTER=disposable-ci CONTRIBUTOR_DB_PASSWORD=ci-placeholder CONTRIBUTOR_MIGRATION_PASSWORD=ci-placeholder
+          export CONTRIBUTOR_DB_URL="jdbc:postgresql://$database_ip:5432/contributor_db"
+          export CONTRIBUTOR_AES_VERSION=1 CONTRIBUTOR_AES_KEYS=1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          export CONTRIBUTOR_EMAIL_HMAC_KEY=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA CONTRIBUTOR_PHONE_HMAC_KEY=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA
+          export ORDER_TO_CONTRIBUTOR_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa CONTRIBUTOR_TO_ORDER_KEY=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+          export CONTRIBUTOR_TO_PAYMENT_KEY=cccccccccccccccccccccccccccccccccccccccccccc ORDER_BASE_URL=http://127.0.0.1:8082 PAYMENT_BASE_URL=http://127.0.0.1:8083
+          export BYW_CONTRIBUTOR_IMAGE_DIRECTORY="$RUNNER_TEMP/images"
+          mvn -B -Psandbox -f services/contributor_service/pom.xml -Dtest=ContributorSandboxIT,PaymentAccountIT test

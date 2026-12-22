@@ -78,7 +78,7 @@ Gate: lost responses, expiry races, no successful regression, no unsafe retry.
 - [x] T045 OAPI08 own transaction detail.
 - [x] T046 Payment batch financial summary and dashboard summary.
 - [x] T047 CAPI16/17/18 enrichment and exact ID/owner checks.
-- [ ] T048 WhatsApp worker with fake adapter, consent, unique job, safe retry/UNKNOWN.
+- [x] T048 WhatsApp worker with fake adapter, consent, unique job, safe retry/UNKNOWN.
 
 Gate: all consent combinations, no partial enrichment, signed ledger totals and notification dedup.
 
@@ -292,3 +292,21 @@ This entry supersedes earlier partial Order implementation notes. Checked items 
 - Java core compile and Flyway V1–V9 validation passed. Offline Maven verify passed 127 tests. Disposable PostgreSQL integration passed 23 with three opt-ins skipped. OrderPaymentIT passed separately and 23 Order regression tests passed. Local signed fixtures cover capture, failure and retry with untimed API responses. External Razorpay webhook delivery remains untested.
 
 - Hosted Test Mode checkout reached Razorpay through the BYW frontend and actual Order and Payment services, disposable PostgreSQL and a fixture Contributor eligibility endpoint. One simulated INR 102.42 payment reached CAPTURED through the demo bank. Callback returned HTTP 202. The database showed one creation attempt, one unresolved timing hold, zero inbox, ledger and outbox rows, and PAYMENT_PENDING in Order. External delivery and final receipt remain unverified. Added infra/sandbox/razorpay-relay.mjs for temporary, path-restricted local ingress. Public route checks returned 404 for root, 400 for unsigned POST and 503 with the webhook secret absent.
+
+### T048 — 2026-12-22 WhatsApp acknowledgement
+
+Implemented locally against BYW 795a15c. O05 and OAPI09 remain authoritative. Order owns the worker. OPEN-09 remains open for business approval of the provider and template. Meta Cloud API is an optional sandbox adapter. No real message was sent.
+
+- Java 21 core-only javac boundary check including whatsapp/application passed. Updated CI to include it.
+- From services/order_service, mvn -o -B verify passed 109 tests, zero failures/errors/skips. Includes sender fixtures, local HTTP request and response checks, policy and sandbox opt-in.
+- Disposable PostgreSQL 18.7 with migrations V1–V5 and CI catalogue. mvn -o -B -Psandbox -Dtest=OrderCreationIT,CatalogueRepositoryIT,HistoryRepositoryIT,LifecycleIT,OrderFlowIT test passed 27 tests, zero failures/errors/skips. Concurrent claims, committed lease, stale writer fencing, no resend after expiry, retry consent withdrawal and invalid phone ciphertext verified. Integration log scan found neither the fixture phone nor provider ID. Database stopped.
+- External delivery, provider approval, Meta test credentials and private egress remain unverified. See services/order_service/ARCHITECTURE.md.
+
+### Phase 1 | 2026-12-22 | verified locally
+
+- Contributor dependencies now compile under plain Maven. The default Spring profile excludes JDBC auto-configuration. Sandbox retains PostgreSQL. CI starts only the disposable database, packages Order and clones the empty migrated payment database before outbox tests. No production schema changes.
+- The existing profile picture URL needs a read endpoint because the edge has no shared upload volume. GET /images/contributors/{uuid-v4}.webp returns no-store WebP for the current active, non-deleted profile only. Invalid, stale, inaccessible by policy and missing keys return 404. No directory listing or generic file route.
+- The Contributor Worker forwards allowlisted requests before SPA fallback. The five-node sandbox uses one ayw.arsr.shop gateway, scoped Meta and Razorpay egress and a trusted edge address. Retry requests still require an empty body and reject payloads over 1 KiB with 413.
+- Local Maven clean verify passed 96 Contributor, 109 Order and 127 Payment tests. PostgreSQL 18 passed migration validation (5, 5, 9), isolation and SQL checks plus 13 Contributor, 27 Order, 22 Payment and one combined HTTP checkout test. The combined test uses a provider fixture and verifies trusted request IDs and separate client rate budgets.
+- Contributor frontend npm ci, lint, build, four gateway tests, twelve Playwright tests, Wrangler dry run and local route checks passed. Template checks, cfn-lint, cloudflared ingress validation and loopback NGINX checks passed. NGINX syntax used local listener and certificate substitutions. No deployed TLS or external provider tests.
+- Pending hosted CI, AWS provisioning, tunnel DNS, runtime PUBLIC_API_ORIGIN, rotated test credentials, Meta template approval and end-to-end sandbox checks. See infra/aws-five/README.md.

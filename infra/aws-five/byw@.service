@@ -1,0 +1,21 @@
+[Unit]
+Description=BYW %i sandbox
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=byw
+Group=byw
+WorkingDirectory=/var/lib/byw
+EnvironmentFile=/etc/byw/%i.env
+ExecStart=/usr/bin/java -Xms64m -Xmx384m -XX:+UseSerialGC -Djavax.net.ssl.trustStore=/etc/byw/truststore -Djavax.net.ssl.trustStorePassword=changeit -jar /opt/byw/%i.jar
+Restart=on-failure
+RestartSec=10
+UMask=0027
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/byw
+NoNewPrivileges=true
+LimitCORE=0
+[Install]
+WantedBy=multi-user.target

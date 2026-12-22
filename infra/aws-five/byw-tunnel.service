@@ -1,0 +1,21 @@
+[Unit]
+Description=BYW Cloudflare named tunnel
+After=network-online.target nginx.service
+Wants=network-online.target nginx.service
+
+[Service]
+User=cloudflared
+Group=cloudflared
+ExecStartPre=/usr/local/bin/cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate
+ExecStart=/usr/local/bin/cloudflared tunnel --config /etc/cloudflared/config.yml --no-autoupdate run
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+CapabilityBoundingSet=
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

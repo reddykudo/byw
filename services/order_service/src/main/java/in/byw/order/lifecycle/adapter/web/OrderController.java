@@ -30,7 +30,7 @@ class OrderController {
     ApiResponse<?> fetch(@PathVariable UUID orderId, HttpServletRequest request) throws IOException {
         var deadline = new RequestDeadline(Duration.ofSeconds(15));
         reads.consume(orderId, request.getRemoteAddr(), System.nanoTime());
-        validate(request);
+        validate(request, 4096);
         logger.atDebug().addKeyValue("layer", "web").addKeyValue("operation", "status")
                 .addKeyValue("orderId", orderId).log("validated");
         var data = status.fetch(orderId, (String) request.getAttribute("X-Request-ID"), deadline);
@@ -42,7 +42,7 @@ class OrderController {
             throws IOException {
         var deadline = new RequestDeadline(Duration.ofSeconds(30));
         attempts.consume(orderId, null, System.nanoTime());
-        validate(request);
+        validate(request, 1024);
         var headers = request.getHeaders("Idempotency-Key");
         String key = headers.hasMoreElements() ? headers.nextElement() : "";
         if (headers.hasMoreElements() || !key.matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")) {
@@ -59,10 +59,10 @@ class OrderController {
         };
     }
 
-    private void validate(HttpServletRequest request) throws IOException {
-        if (request.getContentLengthLong() > 4096) throw new OrderProblem(413, "PAYLOAD_TOO_LARGE");
-        int length = request.getInputStream().readNBytes(4097).length;
-        if (length > 4096) throw new OrderProblem(413, "PAYLOAD_TOO_LARGE");
+    private void validate(HttpServletRequest request, int limit) throws IOException {
+        if (request.getContentLengthLong() > limit) throw new OrderProblem(413, "PAYLOAD_TOO_LARGE");
+        int length = request.getInputStream().readNBytes(limit + 1).length;
+        if (length > limit) throw new OrderProblem(413, "PAYLOAD_TOO_LARGE");
         if (request.getQueryString() != null || length != 0) {
             throw new OrderProblem(400, "INVALID_REQUEST");
         }
