@@ -1,0 +1,6 @@
+[submodule "frontend/arsr-website"]
+	path = frontend/arsr-website
+	url = https://github.com/reddykudo/arsr-website.git
+[submodule "frontend/arsr-contributor"]
+	path = frontend/arsr-contributor
+	url = https://github.com/reddykudo/arsr-contributor.git
