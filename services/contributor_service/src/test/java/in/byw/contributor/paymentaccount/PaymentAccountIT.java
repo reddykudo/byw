@@ -92,6 +92,34 @@ class PaymentAccountIT {
                 id);
     }
 
+    @Test
+    void onlyCurrentActiveProfilePicturesArePublic() throws Exception {
+        var directory = java.nio.file.Files.createDirectories(java.nio.file.Path.of(System.getenv("BYW_CONTRIBUTOR_IMAGE_DIRECTORY")));
+        String key = UUID.randomUUID() + ".webp";
+        String path = "/images/contributors/" + key;
+        var file = directory.resolve(key);
+        byte[] picture = Base64.getDecoder().decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA");
+        java.nio.file.Files.write(file, picture);
+        assertEquals(404, mvc.perform(get(path)).andReturn().getResponse().getStatus());
+        admin.update("INSERT INTO contributor_profiles(id, contributor_id, profile_picture_key) VALUES(gen_random_uuid(), ?, ?)",
+                contributorId, key);
+        var response = mvc.perform(get(path)).andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        assertEquals("image/webp", response.getContentType());
+        assertArrayEquals(picture, response.getContentAsByteArray());
+        assertEquals("no-store", response.getHeader("Cache-Control"));
+        try (var connection = admin.getDataSource().getConnection(); var statement = connection.createStatement()) {
+            statement.execute("SET app.reason='picture visibility test'");
+            statement.executeUpdate("UPDATE contributors SET status='BLOCKED' WHERE id='" + contributorId + "'");
+            assertEquals(404, mvc.perform(get(path)).andReturn().getResponse().getStatus());
+            statement.executeUpdate("UPDATE contributors SET status='ACTIVE' WHERE id='" + contributorId + "'");
+        }
+        java.nio.file.Files.delete(file);
+        assertEquals(404, mvc.perform(get(path)).andReturn().getResponse().getStatus());
+        java.nio.file.Files.createSymbolicLink(file, java.nio.file.Files.write(directory.resolve(UUID.randomUUID().toString()), picture));
+        assertEquals(404, mvc.perform(get(path)).andReturn().getResponse().getStatus());
+    }
+
     private void prepareSession() throws Exception {
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(context.getBean("requestIdFilter", Filter.class)).build();
         session = new MockHttpSession();

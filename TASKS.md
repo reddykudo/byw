@@ -292,3 +292,18 @@ This entry supersedes earlier partial Order implementation notes. Checked items 
 - Java core compile and Flyway V1–V9 validation passed. Offline Maven verify passed 127 tests. Disposable PostgreSQL integration passed 23 with three opt-ins skipped. OrderPaymentIT passed separately and 23 Order regression tests passed. Local signed fixtures cover capture, failure and retry with untimed API responses. External Razorpay webhook delivery remains untested.
 
 - Hosted Test Mode checkout reached Razorpay through the BYW frontend and actual Order and Payment services, disposable PostgreSQL and a fixture Contributor eligibility endpoint. One simulated INR 102.42 payment reached CAPTURED through the demo bank. Callback returned HTTP 202. The database showed one creation attempt, one unresolved timing hold, zero inbox, ledger and outbox rows, and PAYMENT_PENDING in Order. External delivery and final receipt remain unverified. Added infra/sandbox/razorpay-relay.mjs for temporary, path-restricted local ingress. Public route checks returned 404 for root, 400 for unsigned POST and 503 with the webhook secret absent.
+
+### Phase 5.2 — Sandbox contributor management
+
+- Approved extension to the manual V1 workflow. See md/OPERATOR_MANAGEMENT.md.
+  T013 now has local API and UI coverage. Management remains opt-in and is
+  separate from bank verification. No production role expansion or CI/CD.
+- Local checks passed for Maven package (101 tests), disposable PostgreSQL 18
+  with Flyway migration and validation (3 tests, 8 operator audit rows),
+  operator Worker (13), contributor frontend (12 Node and 36 browser tests),
+  NGINX ingress and infrastructure checks, Wrangler dry runs and simulated
+  operator UI at 320 and 1280 pixels. Apple Silicon integration tests use a
+  test image adapter after the existing native WebP encoder failed to load.
+- Remaining sandbox acceptance includes MFA, live binding and credential setup,
+  V6 deployment, Linux image validation and complete operator onboarding via
+  the deployed Cloudflare and AWS path. No production release implied.

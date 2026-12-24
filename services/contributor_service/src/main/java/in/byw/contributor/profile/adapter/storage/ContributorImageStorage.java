@@ -1,5 +1,7 @@
 package in.byw.contributor.profile.adapter.storage;
 
+import in.byw.contributor.profile.application.PublicPictureService;
+import in.byw.contributor.profile.application.PublicProfile;
 import in.byw.contributor.application.ContributorFailure;
 import in.byw.contributor.profile.application.ProfileImages;
 import java.awt.Graphics2D;
@@ -25,7 +27,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 @Profile("sandbox")
-class ContributorImageStorage implements ProfileImages {
+class ContributorImageStorage implements ProfileImages, PublicPictureService.Storage {
     private static final Logger logger = LoggerFactory.getLogger(ContributorImageStorage.class);
     private static final long MAX_BYTES = 5L * 1024 * 1024;
     private final Path imageDirectory;
@@ -158,5 +160,24 @@ class ContributorImageStorage implements ProfileImages {
         logger.atDebug().addKeyValue("layer", "storage").addKeyValue("operation", "discard")
                 .addKeyValue("step", "discarding_rollback_image").log("contributor_step");
         deleteQuietly(imageDirectory.resolve(key));
+    }
+
+    @Override
+    public java.util.Optional<byte[]> readPicture(String key) throws IOException {
+        if (!PublicProfile.validPictureKey(key)) return java.util.Optional.empty();
+        logger.atDebug().addKeyValue("operation", "publicPicture").log("reading_public_picture");
+        Path file = imageDirectory.resolve(key);
+        if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return java.util.Optional.empty();
+        try (var input = Files.newInputStream(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            byte[] bytes = input.readNBytes((int) MAX_BYTES + 1);
+            if (bytes.length < 12 || bytes.length > MAX_BYTES ||
+                    !new String(bytes, 0, 4, java.nio.charset.StandardCharsets.US_ASCII).equals("RIFF") ||
+                    !new String(bytes, 8, 4, java.nio.charset.StandardCharsets.US_ASCII).equals("WEBP")) {
+                return java.util.Optional.empty();
+            }
+            return java.util.Optional.of(bytes);
+        } catch (java.nio.file.NoSuchFileException removed) {
+            return java.util.Optional.empty();
+        }
     }
 }

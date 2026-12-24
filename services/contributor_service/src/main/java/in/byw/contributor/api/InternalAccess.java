@@ -32,6 +32,8 @@ class InternalAccess implements HandlerInterceptor, WebMvcConfigurer {
     private static final String REVIEW =
             "PATCH /internal/v1/contributors/{contributorId}/payment-accounts/{paymentAccountId}";
     private final String operatorId;
+    private final String managerId;
+    private static final String MANAGEMENT = "/internal/v1/operator/contributors";
     private final LongSupplier nanoTime;
 
     @Autowired
@@ -43,6 +45,17 @@ class InternalAccess implements HandlerInterceptor, WebMvcConfigurer {
         this.nanoTime = nanoTime;
         register(environment, "ORDER_TO_CONTRIBUTOR_KEY", Set.of(
                 "GET /internal/v1/contributors/eligibility"));
+        managerId = environment.getProperty("CONTRIBUTOR_MANAGER_ID", "");
+        if (!managerId.isEmpty() || environment.containsProperty("MANAGER_TO_CONTRIBUTOR_KEY")) {
+            if (!managerId.matches("[a-zA-Z][a-zA-Z0-9._-]{0,63}") || !environment.matchesProfiles("sandbox")
+                    || environment.matchesProfiles("prod", "production")) {
+                throw new IllegalStateException("Invalid sandbox manager configuration");
+            }
+            register(environment, "MANAGER_TO_CONTRIBUTOR_KEY", Set.of(
+                    "GET /internal/v1/operator/categories", "GET " + MANAGEMENT, "POST " + MANAGEMENT,
+                    "GET " + MANAGEMENT + "/{id}", "PATCH " + MANAGEMENT + "/{id}",
+                    "PATCH " + MANAGEMENT + "/{id}/status", "POST " + MANAGEMENT + "/{id}/password-reset"));
+        }
         String operatorKey = environment.getProperty("OPERATOR_TO_CONTRIBUTOR_KEY", "");
         operatorId = environment.getProperty("CONTRIBUTOR_OPERATOR_ID", "");
         if (!operatorKey.isEmpty() || !operatorId.isEmpty()) {
@@ -130,6 +143,7 @@ class InternalAccess implements HandlerInterceptor, WebMvcConfigurer {
                     .addKeyValue("step", "rate_limited").log("internal_access_rate_limited");
             throw exhausted;
         }
+        if (route.contains(" /internal/v1/operator/")) request.setAttribute("authenticatedOperatorId", managerId);
         if (REVIEW.equals(route)) request.setAttribute("authenticatedOperatorId", operatorId);
         int seconds = switch (route) {
             case "POST /internal/v1/payments/orders", "POST /internal/v1/payments/orders/by-order/{orderId}/retry",
