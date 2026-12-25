@@ -15,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -28,8 +29,15 @@ public class WebhookWorker {
     private final WebhookJobs jobs;
     private final PaymentProvider provider;
     private final PaymentEvidenceWriter handler;
+    private final int clockSkewSeconds;
 
-    WebhookWorker(WebhookJobs jobs, PaymentProvider provider, ObjectProvider<PaymentEvidenceWriter> handlers) {
+    WebhookWorker(WebhookJobs jobs, PaymentProvider provider, ObjectProvider<PaymentEvidenceWriter> handlers,
+                  @Value("${PAYMENT_WEBHOOK_CLOCK_SKEW_SECONDS:2}") int clockSkewSeconds) {
+        if (clockSkewSeconds < 0 || clockSkewSeconds > 30) {
+            throw new IllegalArgumentException("PAYMENT_WEBHOOK_CLOCK_SKEW_SECONDS must be between 0 and 30");
+        }
+        this.clockSkewSeconds = clockSkewSeconds;
+        LOG.atInfo().addKeyValue("clockSkewSeconds", clockSkewSeconds).log("webhook_timing_configured");
         this.jobs = jobs;
         this.provider = provider;
         this.handler = handlers.getIfAvailable();
@@ -75,8 +83,11 @@ public class WebhookWorker {
                 return;
             }
             try {
-                var evidence = claim.timing().confirm(claim.eventType(), payment);
+                var evidence = claim.timing().confirm(claim.eventType(), payment, clockSkewSeconds);
                 LOG.atDebug().addKeyValue("eventType", claim.eventType())
+                        .addKeyValue("eventSeconds", claim.timing().eventSeconds())
+                        .addKeyValue("receivedAt", claim.timing().receivedAt())
+                        .addKeyValue("clockSkewSeconds", clockSkewSeconds)
                         .addKeyValue("timeSource", evidence.timeSource()).log("payment_timing_checked");
                 var completion = jobs.complete(claim, order, evidence, handler);
                 if (completion == WebhookJobs.Completion.REFETCH) {

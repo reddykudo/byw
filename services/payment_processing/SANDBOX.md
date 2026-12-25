@@ -40,6 +40,8 @@ Provider references include [order creation](https://razorpay.com/docs/api/order
 
 ## Webhook processing
 
+Set `PAYMENT_WEBHOOK_CLOCK_SKEW_SECONDS=2` in the Payment process environment (AWS `/etc/byw/payment.env`) and restart `byw@payment` after deploying the updated JAR. The sandbox Razorpay worker accepts whole seconds from 0 to 30 and rejects invalid configuration at startup. Zero restores the strict receipt cutoff. This setting only affects signed payment.captured and payment.failed fallback timestamps. The original signed second is preserved. If processing runs before that second, normal retry can confirm it later. Pending events use the new limit on retry against their original receipt time. Exhausted events require operator review. Never edit financial records or resubmit a payment to clear a hold.
+
 The sandbox worker checks the inbox every five seconds by default (`WEBHOOK_SCHEDULER_INTERVAL`). It leaves events queued when no payment evidence handler is registered. When the handler is available, claims expire after 60 seconds and verified effects must commit together with the processed marker. Failed delivery or unavailable evidence never establishes payment failure. After six unsuccessful attempts, the event requires Operator review.
 
 ### Payment evidence
@@ -167,7 +169,7 @@ For sandbox receipts, financial reporting and Order events, use the signed top-l
 
 1. Verify the webhook signature on the raw bytes. Store only allowlisted data including optional eventCreatedAtSeconds in webhook_events.payload. Legacy inbox records without that field stay unchanged on redelivery.
 2. Fetch the payment and order independently. Check both IDs, the receipt and the local order amount and currency. Require the signed amount, currency and status to agree with the fetched payment. Only payment.captured can supply capturedAt and only payment.failed can supply failedAt. A later capture cannot inherit a failed event's timestamp.
-3. Use positive whole Unix seconds from the envelope. Reject future event times and times preceding the local order. This can leave an event in the same second as order creation on hold if the provider timestamp has lower precision. Never round forward or substitute receipt time, nested payment creation time, callback time, payment.authorized or order.paid.
+3. Use positive whole Unix seconds from the envelope. Allow a signed terminal event to lead original inbox receipt by at most `PAYMENT_WEBHOOK_CLOCK_SKEW_SECONDS` (default 2, inclusive). Reject times preceding local order creation or later than processing time. This can leave an event in the same second as order creation on hold if the provider timestamp has lower precision. Never round forward or substitute receipt time, nested payment creation time, callback time, payment.authorized or order.paid.
 4. A direct verified provider timestamp takes precedence. The terminal payment_events row stores occurred_at and event_details.timeSource as SIGNED_WEBHOOK_EVENT or PROVIDER_API. Existing ledger and outbox transactions use the chosen instant. No schema change is needed.
 5. A failure alone never authorizes retry. Complete discovery must match the exact persisted failures with verified times and no outstanding holds. Explicit retry repeats the provider check and revalidates under lock. The sandbox reuse switch remains disabled by default.
 

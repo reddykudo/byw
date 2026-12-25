@@ -7,10 +7,10 @@ import java.time.Instant;
 // The worker verifies both provider IDs before this decision. Never borrow an earlier event's
 // timestamp when the API has moved on to another status.
 record WebhookTiming(String status, long amount, String currency, Long eventSeconds, Instant receivedAt) {
-    PaymentEvidence confirm(String eventType, PaymentEvidence payment) {
+    PaymentEvidence confirm(String eventType, PaymentEvidence payment, int clockSkewSeconds) {
         if (payment.timeSource() != null || eventSeconds == null || eventSeconds <= 0
-                || eventSeconds > receivedAt.getEpochSecond() || amount != payment.amountInMinorUnits()
-                || !payment.currency().equals(currency)) {
+                || eventSeconds > receivedAt.getEpochSecond() + clockSkewSeconds
+                || amount != payment.amountInMinorUnits() || !payment.currency().equals(currency)) {
             return payment;
         }
         boolean capture = "payment.captured".equals(eventType) && "captured".equals(status)
