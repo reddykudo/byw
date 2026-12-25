@@ -1,6 +1,6 @@
 # BYW five-node sandbox | review before deployment
 
-**Original proposal 6/10. Revised sandbox design 8/10, pending an AWS smoke test.** This is a plan. Rendering the template is offline. No AWS resources or Cloudflare records are needed for review.
+Sandbox deployment verified manually through phase 5.6. The provisioning template below is a reference design. Compare it with the running environment before reuse. See ../../README.md for release recovery and ../../md/OPERATOR_MANAGEMENT.md for current operator routes.
 
 ## Cost decision
 
@@ -79,7 +79,7 @@ On the edge check `sudo cloud-init status --wait`, `sudo nginx -t`, `sudo ss -ln
 
 ## Prepare software privately
 
-Build outside AWS. Use a new private directory outside Git. The separate arsr-contributor Worker serves contributor.arsr.shop. Its runtime PUBLIC_API_ORIGIN points at https://ayw.arsr.shop after verification. Only ayw.arsr.shop goes to the tunnel. Remove any overlapping Worker route before switching DNS. Leave the authenticated portal private. No VPC service ID is used.
+Build outside AWS. Use a new private directory outside Git. The arsr-contributor Worker uses a zone route contributor.arsr.shop/* over the proxied tunnel CNAME. Its static assets serve the UI. Only allowlisted API, webhook and image requests reach the tunnel via same-zone fetch. Keep the Worker off Custom Domains on this hostname. No PUBLIC_API_ORIGIN or VPC binding is needed.
 
 
 ```bash
@@ -140,7 +140,7 @@ Create a mode 0600 service.env file named for each app, for example $B/payment/p
 Match each directional key only on its caller and recipient. Use the repository's required key formats. The installer adds actual bind addresses, sandbox profiles, TLS settings and verified JDBC URLs. Management stays on loopback. No migration passwords on app instances.
 ## One Cloudflare tunnel
 
-Use the existing arsr.shop zone with proxied DNS, Universal SSL and HTTPS enforcement. Confirm ayw.arsr.shop is available. Run on the trusted workstation. For another domain update both tunnel.yml and byw.conf, including the Origin map. Use a locally managed named tunnel. No quick tunnel, dashboard token or private Worker binding is needed.
+Use the existing arsr.shop zone with proxied DNS, Universal SSL and HTTPS enforcement. Check existing Custom Domains and routes for contributor.arsr.shop before cutover. Run on the trusted workstation. For another domain update both tunnel.yml and byw.conf, including the Origin map. Use a locally managed named tunnel. No quick tunnel, dashboard token or private Worker binding is needed.
 
 ```bash
 cloudflared tunnel login
@@ -229,6 +229,8 @@ for pair in contributor:contributor_service order:order_service payment:payment_
 done
 ```
 
+Payment only — optional `PAYMENT_WEBHOOK_CLOCK_SKEW_SECONDS=2` in `/etc/byw/payment.env` sets the maximum lead of a signed terminal webhook over database receipt. Default 2 whole seconds, accepted range 0–30. Zero restores strict receipt ordering. After replacing the Payment JAR or changing this value, restart `byw@payment` and check the `webhook_timing_configured` journal entry. Pending events use the setting on retry. Exhausted events require operator review. See [Payment sandbox](../../services/payment_processing/SANDBOX.md).
+
 On each matching app server run exactly one command as root from /root/byw-stage.
 
 ```bash
@@ -267,24 +269,24 @@ bash install-edge.sh "$TUNNEL_ID"
 systemctl is-active nginx byw-tunnel
 journalctl -u byw-tunnel -n 25 --no-pager
 curl -fsS http://127.0.0.1:20241/ready
-curl -i -H 'Host: ayw.arsr.shop' http://127.0.0.1:8180/api/v1/appreciation-items
-curl -i -H 'Host: ayw.arsr.shop' http://127.0.0.1:8180/internal/v1/payments/orders
-curl -i -H 'Host: ayw.arsr.shop' http://127.0.0.1:8180/actuator/health
+curl -i -H 'Host: contributor.arsr.shop' http://127.0.0.1:8180/api/v1/appreciation-items
+curl -i -H 'Host: contributor.arsr.shop' http://127.0.0.1:8180/internal/v1/payments/orders
+curl -i -H 'Host: contributor.arsr.shop' http://127.0.0.1:8180/actuator/health
 ```
 
-Require a successful catalogue response (possibly empty) and two 404s. From Order, check `curl --cacert /etc/byw/ca.crt -i https://10.0.1.10:9443/internal/v1/contributors/eligibility` as root. Expect 401 without key. A direct TCP connection from Order to 10.0.11.11:8081 must time out. DB and all private hosts must have no public IP. Verify that no instance accepts port 22. Verify separate client IP budgets through the Worker and tunnel. Only loopback cloudflared supplies CF-Connecting-IP. NGINX overwrites forwarding headers and request IDs. Only the edge address is trusted by Tomcat. Check GET /images/contributors/{uuid-v4}.webp against a current active profile and verify 404 after replacement. The app reads its private image directory with no shared mount. Login and dashboard routes must return 404.
+Require a successful catalogue response (possibly empty) and two 404s. From Order, check `curl --cacert /etc/byw/ca.crt -i https://10.0.1.10:9443/internal/v1/contributors/eligibility` as root. Expect 401 without key. A direct TCP connection from Order to 10.0.11.11:8081 must time out. DB and all private hosts must have no public IP. Verify that no instance accepts port 22. Verify separate client IP budgets through the Worker and tunnel. Only loopback cloudflared supplies CF-Connecting-IP. NGINX overwrites forwarding headers and request IDs. Only the edge address is trusted by Tomcat. Check GET /images/contributors/{uuid-v4}.webp against a current active profile and verify 404 after replacement. The app reads its private image directory with no shared mount. Dashboard HTML is served by arsr-contributor. Anonymous GET /api/v1/contributors/me must return 401 through NGINX. Internal and operator routes must remain inaccessible.
 
-Only after local checks, on the workstation publish DNS. Do not overwrite existing records. Ensure HTTPS-only access and no edge caching for /api/*. Keep challenges, redirects and body transformations off the signed webhook route. Never disable security for the whole zone.
+After local checks and staging the Worker route, detach any old Worker Custom Domain on the hostname and publish tunnel DNS in the same maintenance window. A brief interruption is possible. Do not overwrite existing records. Ensure HTTPS-only access and no edge caching for /api/* and /images/*. Keep challenges, redirects and body transformations off the signed webhook route. Never disable security for the whole zone.
 
 ```bash
-cloudflared tunnel route dns "$TUNNEL_ID" ayw.arsr.shop
-curl -i https://ayw.arsr.shop/api/v1/appreciation-items
-curl -i https://ayw.arsr.shop/actuator/health
-curl -i https://ayw.arsr.shop/internal/v1/contributors/eligibility
-curl -i -X POST https://ayw.arsr.shop/api/v1/webhooks/razorpay
+cloudflared tunnel route dns "$TUNNEL_ID" contributor.arsr.shop
+curl -i https://contributor.arsr.shop/api/v1/appreciation-items
+curl -i https://contributor.arsr.shop/actuator/health
+curl -i https://contributor.arsr.shop/internal/v1/contributors/eligibility
+curl -i -X POST https://contributor.arsr.shop/api/v1/webhooks/razorpay
 ```
 
-Expect 200, 404, 404 and 400 for the unsigned POST. In Razorpay **Test Mode** use https://ayw.arsr.shop/api/v1/webhooks/razorpay with the same private webhook secret on Payment. Select payment.captured, payment.failed, payment.authorized and order.paid. The user-approved timing policy still requires a matching signed terminal event and independent provider confirmation. Check actual delivery, verified timestamp, ledger, Order acknowledgement and receipt before considering the flow complete. Do not retry previous captured payments. Seed the catalogue and dummy contributor only through separate authorized sandbox workflows.
+Expect 200, 404, 404 and 400 for the unsigned POST. In Razorpay **Test Mode** use https://contributor.arsr.shop/api/v1/webhooks/razorpay with the same private webhook secret on Payment. Select payment.captured, payment.failed, payment.authorized and order.paid. The user-approved timing policy still requires a matching signed terminal event and independent provider confirmation. Check actual delivery, verified timestamp, ledger, Order acknowledgement and receipt before considering the flow complete. Do not retry previous captured payments. Seed the catalogue and dummy contributor only through separate authorized sandbox workflows.
 
 ## Shutdown and limits
 
@@ -297,3 +299,9 @@ Disable the test webhook and remove only the newly created DNS records before re
 - [Security group references](https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html)
 - [Cloudflare Tunnel firewall addresses](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/) and [local tunnel management](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/create-local-tunnel/)
 - [NGINX TLS SNI preread](https://nginx.org/en/docs/stream/ngx_stream_ssl_preread_module.html)
+
+## Dashboard rollout on contributor.arsr.shop
+
+Back up the installed edge files. Stage the reviewed byw.conf under /etc/nginx/conf.d/ and contributor.inc and public.inc under /etc/nginx/byw/ as a single change. Preserve the running tunnel configuration, certificates and stream listener. Run `sudo nginx -t && sudo systemctl reload nginx`. Test `curl -i -H 'Host: contributor.arsr.shop' http://127.0.0.1:8180/api/v1/contributors/me` without credentials (401). Check catalogue (200), internal eligibility (404) and actuator (404). Restore all three previous files and retest before reloading if checks fail.
+
+Deploy the combined frontend/arsr-contributor build after these checks. Do not add dashboard-specific Worker routes. Keep arsr-contributor on contributor.arsr.shop/* and retain the proxied tunnel CNAME. Verify same-origin login, CSRF, history, uploads and logout in a sandbox browser. No new hostname or additional AWS instance is required.

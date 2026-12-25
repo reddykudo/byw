@@ -6,6 +6,7 @@ import in.byw.order.catalogue.application.CatalogueFailure;
 import in.byw.order.creation.application.CreationFailure;
 import in.byw.order.lifecycle.application.OrderProblem;
 import java.util.Map;
+import in.byw.order.catalogue.application.PricingService;
 import in.byw.order.history.adapter.web.HistoryController;
 import in.byw.order.history.application.HistoryReader;
 import in.byw.order.history.application.HistoryService;
@@ -28,9 +29,19 @@ class ApiExceptionHandler {
         this.responses = responses;
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({PricingService.Invalid.class, HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     ResponseEntity<ApiResponse<Void>> invalidInput() {
         return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST");
+    }
+
+    @ExceptionHandler(PricingService.Conflict.class)
+    ResponseEntity<ApiResponse<Void>> pricingConflict() {
+        return error(HttpStatus.CONFLICT, "CONFLICT");
+    }
+
+    @ExceptionHandler(PricingService.Unavailable.class)
+    ResponseEntity<ApiResponse<Void>> pricingUnavailable() {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE");
     }
 
     @ExceptionHandler(CatalogueFailure.class)

@@ -12,6 +12,13 @@ public interface PaymentAccounts {
     }
     record History(String contributorStatus, List<PaymentAccount> accounts) {}
 
+    record ReviewRow(UUID contributorId, String username, String contributorStatus, PaymentAccount account,
+                     String revision, String activeLastFour, boolean paymentEligible, String reason) {
+        @Override public String toString() { return "ReviewRow[masked]"; }
+    }
+
+    List<ReviewRow> queue(String username, String filter, int offset, int limit);
+    String revision(UUID contributorId, UUID paymentAccountId);
     String lockContributor(UUID contributorId);
     void insert(Submission submission);
     History history(UUID contributorId);

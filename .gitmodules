@@ -4,3 +4,6 @@
 [submodule "frontend/arsr-contributor"]
 	path = frontend/arsr-contributor
 	url = https://github.com/reddykudo/arsr-contributor.git
+[submodule "frontend/arsr-operator"]
+	path = frontend/arsr-operator
+	url = https://github.com/reddykudo/arsr-operator.git

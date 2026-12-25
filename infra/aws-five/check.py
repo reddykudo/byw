@@ -42,11 +42,11 @@ for file in root.glob("*.sh"):
 print("PASS: five nodes, private routing, SG policy, bootstrap and shell syntax")
 
 tunnel = (root / "tunnel.yml").read_text()
-assert tunnel.count("hostname:") == 1 and "hostname: ayw.arsr.shop" in tunnel
+assert tunnel.count("hostname:") == 1 and "hostname: contributor.arsr.shop" in tunnel
 assert "http://127.0.0.1:8180" in tunnel and tunnel.strip().endswith("http_status:404")
 assert '10.0.11.12:graph.facebook.com' in (root / "stream.conf").read_text()
 assert '10.0.12.13:api.razorpay.com' in (root / "stream.conf").read_text()
 assert "SERVER_TOMCAT_REMOTEIP_INTERNALPROXIES=10.0.1.10/32" in (root / "install-app.sh").read_text()
-assert "/contributors/me" not in (root / "contributor.inc").read_text()
+assert "/api/v1/contributors/me/profile" in (root / "contributor.inc").read_text()
 assert "/images/contributors/" in (root / "contributor.inc").read_text()
 print("PASS: single gateway, public profile images and scoped provider routes")

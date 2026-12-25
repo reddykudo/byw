@@ -1,12 +1,18 @@
 # Implementation tracker — V1 sandbox
 
+## Sandbox baseline v0.5.6-sandbox | 2026-12-25
+
+Operator-supplied deployment checks confirm Contributor V6, Order V6 and Payment V9, the combined contributor dashboard and phases 5.2 through 5.6. A ₹51.20 test checkout produced one accepted capture, one ledger capture and delivered success. The ₹45 entitlement is accounting evidence only. Earlier dated plans below are historical. See BLOCKERS.txt for remaining release work.
+
+Local maintenance checks passed with 340 Maven tests, 28 Node tests, 48 Playwright tests, both Vite builds, three Worker dry-runs and infra/aws-five/check.py. Database integration and provider tests were not repeated for maintenance. Gitleaks flagged the phrase about encryption/HMAC keys in both SECURITY.md copies at line 48. Manual review found prose only. No broad exclusions added.
+
 Status: sandbox work in progress; update only after evidence. Existing docs complete per user, but API amendments must be applied to migrations. Dependencies are ordered; independent tasks may run in parallel. Each task should be a small reviewable change.
 
 ## M00 — Repository and contract review
 - [x] T001 Locate five original specs and API bundle; preserve originals; record conflicts and latest amendments.
 - [ ] T002 Verify JDK/Maven/Node/Docker versions; choose compatible pinned versions.
-- [ ] T003 Scaffold three independent Maven services and frontend; package by feature.
-- [ ] T004 Add gitignore, env example, local compose skeleton and CI checks.
+- [x] T003 Scaffold three independent Maven services and frontend; package by feature.
+- [x] T004 Add gitignore, env example, local compose skeleton and CI checks.
 
 Gate: clean builds, no secrets, documented source map.
 
@@ -23,17 +29,17 @@ Gate: clean builds, no secrets, documented source map.
 Gate: real PG migrations and common contract/security tests pass.
 
 ## M02 — Contributor
-- [ ] T013 Operator fixture/onboarding and category seeds, audit.
-- [ ] T014 CAPI01 public profile.
+- [x] T013 Operator fixture/onboarding and category seeds, audit.
+- [x] T014 CAPI01 public profile.
 - [ ] T015 CAPI03/05/06 login/session/CSRF with lock and rotation.
 - [ ] T016 CAPI04/07 logout/password and session revocation.
-- [ ] T017 CAPI08/09 profile read/edit and image storage.
+- [x] T017 CAPI08/09 profile read/edit and image storage.
 - [x] T018 Revised CAPI19 sandbox eligibility and bank accounts. See [Contributor payment account amendment](md/CONTRIBUTOR_PAYMENT_ACCOUNT.md).
 
 Gate: owner isolation, authentication and profile tests pass.
 
 ## M03 — Catalogue and pricing
-- [ ] T019 Seed global items and commission through audited operator workflow.
+- [x] T019 Seed global items and commission through audited operator workflow.
 - [x] T020 OAPI01 catalogue.
 - [x] T021 Payment fee estimate and overflow-safe fixed point tests.
 - [x] T022 OAPI02 price preview with validated internal client.
@@ -84,11 +90,11 @@ Gate: all consent combinations, no partial enrichment, signed ledger totals and 
 
 ## M08 — Frontend
 - [ ] T049 App shell, API client, accessible shared UI.
-- [ ] T050 Public contributor page, catalogue, preview and optional consent form.
-- [ ] T051 Order create, checkout adapter and callback verification.
+- [x] T050 Public contributor page, catalogue, preview and optional consent form.
+- [x] T051 Order create, checkout adapter and callback verification.
 - [ ] T052 Status polling, receipt, explicit retry and lost-response handling.
 - [ ] T053 Contributor login, session/CSRF and forced password change.
-- [ ] T054 Dashboard, history/detail and profile editing.
+- [x] T054 Dashboard, history/detail and profile editing.
 - [ ] T055 Vitest/Playwright journeys and mobile/accessibility checks.
 
 Gate: complete browser journey against sandbox/fake provider.
@@ -287,6 +293,8 @@ This entry supersedes earlier partial Order implementation notes. Checked items 
 
 ## Payment event time amendment
 
+- T032/T033/T040 follow-up. Signed terminal events may lead inbox receipt by PAYMENT_WEBHOOK_CLOCK_SKEW_SECONDS (default 2, range 0–30). This replaces strict receipt ordering while preserving processing-time and order creation checks. The 63.725 ms capture regression and configurable failure boundary passed. Offline sandbox clean verify passed 130 tests with zero skipped. AWS rollout and recovery of the held transaction remain unverified.
+
 - T032/T033/T040. User approved option B for Payment. When the provider API omits terminal time, a signature-verified payment.captured or payment.failed envelope can supply the business timestamp after matching the payment and order through the API. This supersedes the exact-time-only hold for these confirmed events. The event time is distinct from the exact banking transition. See services/payment_processing/SANDBOX.md for source attribution, reporting implications and remaining holds. Original specs preserved.
 - Payment records eventCreatedAtSeconds in the sanitized inbox and timeSource in existing payment_events JSON. Complete discovery and explicit retry can reuse a verified persisted failure time only for the same failed payment IDs. No migration or public API change.
 - Java core compile and Flyway V1–V9 validation passed. Offline Maven verify passed 127 tests. Disposable PostgreSQL integration passed 23 with three opt-ins skipped. OrderPaymentIT passed separately and 23 Order regression tests passed. Local signed fixtures cover capture, failure and retry with untimed API responses. External Razorpay webhook delivery remains untested.
@@ -309,4 +317,78 @@ Implemented locally against BYW 795a15c. O05 and OAPI09 remain authoritative. Or
 - The Contributor Worker forwards allowlisted requests before SPA fallback. The five-node sandbox uses one ayw.arsr.shop gateway, scoped Meta and Razorpay egress and a trusted edge address. Retry requests still require an empty body and reject payloads over 1 KiB with 413.
 - Local Maven clean verify passed 96 Contributor, 109 Order and 127 Payment tests. PostgreSQL 18 passed migration validation (5, 5, 9), isolation and SQL checks plus 13 Contributor, 27 Order, 22 Payment and one combined HTTP checkout test. The combined test uses a provider fixture and verifies trusted request IDs and separate client rate budgets.
 - Contributor frontend npm ci, lint, build, four gateway tests, twelve Playwright tests, Wrangler dry run and local route checks passed. Template checks, cfn-lint, cloudflared ingress validation and loopback NGINX checks passed. NGINX syntax used local listener and certificate substitutions. No deployed TLS or external provider tests.
-- Pending hosted CI, AWS provisioning, tunnel DNS, runtime PUBLIC_API_ORIGIN, rotated test credentials, Meta template approval and end-to-end sandbox checks. See infra/aws-five/README.md.
+- AWS and tunnel deployed manually. Meta approval and credential rotation remain open. CI/CD deferred.
+
+### T053–T055 authenticated contributor dashboard | 2026-12-24
+
+- Extracted frontend/arsr-dashboard from the existing frontend without changing public routes. No hostname, Git remote or new public API assigned. See BLOCKERS.txt D1–D6.
+- FRONTEND.md excludes bank editing and the earlier CAPI19 deferral is superseded by md/CONTRIBUTOR_PAYMENT_ACCOUNT.md. The portal can submit new accounts and list masked history. No editing, verification or activation. CON-11 settlement display is deferred because CAPI16–18 supply earnings and successful history only. No settlement inferred.
+- Independent npm ci, typecheck, lint and production build passed. 20 Chromium Playwright checks passed with mocked API responses on mobile and desktop including 320px overflow checks. Deployed session, CSRF, image persistence, bank account approval and Dosa ledger comparison still need real sandbox verification.
+
+### Dashboard hostname decision | 2026-12-24
+
+The user chose contributor.arsr.shop for both applications. This supersedes the pending hostname decision. The authenticated app has more specific routes and its own assets. The public application retains its wildcard. No new backend endpoints. Local dashboard lint/build, 4 Worker tests, 20 Playwright checks, Wrangler dry run, public frontend regression suite and loopback NGINX checks passed. Live edge deployment and session verification remain pending. See BLOCKERS.txt D1–D6.
+
+### Single contributor repository | 2026-12-24
+
+Supersedes the independent dashboard project and route plan above. The user chose frontend/arsr-contributor for both public and authenticated pages. One package, one build and the existing arsr-contributor Worker on contributor.arsr.shop/* serve both. The private code lives in src/features/dashboard and gateway/dashboard.js. The temporary standalone project was moved outside the repository. No new hostname or remote required.
+
+npm ci, typecheck, lint and build passed. 11 gateway tests and 36 mocked Chromium tests passed, including public /contributor/appreciate and private login. Offline Wrangler deploy --dry-run passed. Deploy the three edge files first, then the existing Worker. Real authenticated AWS verification remains open in BLOCKERS.txt.
+
+## Phase 5 — Operator console
+
+- Public source in frontend/arsr-operator at 0c02e08. Seven isolated Node tests passed. The requested goat.arsr.shop console supplements the V1 manual operator workflow with read-only public checks. Existing private controls remain unchanged.
+- Access, custom domain, MFA and authenticated sandbox access verified. Named production roles remain open.
+
+### Phase 5.2 — Sandbox contributor management
+
+- Approved extension to the manual V1 workflow. See md/OPERATOR_MANAGEMENT.md.
+  T013 now has local API and UI coverage. Management remains opt-in and is
+  separate from bank verification. No production role expansion or CI/CD.
+- Local checks passed for Maven package (101 tests), disposable PostgreSQL 18
+  with Flyway migration and validation (3 tests, 8 operator audit rows),
+  operator Worker (13), contributor frontend (12 Node and 36 browser tests),
+  NGINX ingress and infrastructure checks, Wrangler dry runs and simulated
+  operator UI at 320 and 1280 pixels. Apple Silicon integration tests use a
+  test image adapter after the existing native WebP encoder failed to load.
+- Remaining sandbox acceptance includes MFA, live binding and credential setup,
+  V6 deployment, Linux image validation and complete operator onboarding via
+  the deployed Cloudflare and AWS path. No production release implied.
+
+### Phase 5.3 — Operator bank review (2026-12-25)
+
+- [x] Sandbox masked queue, account history, eligibility, explicit decisions and
+  stale replacement protection through a separate bank credential. See
+  md/OPERATOR_MANAGEMENT.md. Existing V5/V6 schema and audit protections retained.
+- [x] Local core compilation, Maven sandbox package (101 tests) and isolated
+  PostgreSQL migration/validation and HTTP tests (3 tests, 8 bank and 8 manager
+  audit rows). Includes concurrent approval, stale replacement, rejection,
+  blocking, unblocking and deactivation. Darwin image fixture used.
+- [x] Operator 14 Node tests, contributor lint/build, 12 Node and 40 browser
+  tests, mocked operator and bank UI at 320 and 1280 pixels, local NGINX and
+  infrastructure checks and both Worker dry runs.
+- [x] Sandbox onboarding, status changes, session revocation and audit confirmed.
+
+### Phase 5.4 — Appreciation item management
+- [x] Sandbox global item list, creation, versioned updates, activation and
+  deactivation, active limit, operator audit, private proxy and dashboard.
+### Phase 5.5 — Commission management
+- [x] Sandbox current rate, history and immediate replacement with stale
+  request protection and checkout coordination. See md/OPERATOR_MANAGEMENT.md.
+- [x] Local Order Maven sandbox package (109 tests), scripts/check-pricing.sh
+  (Flyway migrate/validate, one PostgreSQL HTTP test and five audit rows),
+  15 operator and 12 contributor Node tests, 40 contributor browser tests,
+  contributor lint/build, mocked operator, pricing and bank screens at 320
+  and 1280 pixels, NGINX and infrastructure checks, two Worker dry runs.
+- [x] Bank review, catalogue and commission management deployed. Sandbox checkout confirmed.
+
+### Phase 5.6 — Operator transaction monitoring and payment investigation
+
+- [x] Local read-only order filters, pagination and payment investigation,
+  scoped keys, private ingress and opt-in operator screen. No schema changes.
+  Contracts, limitations and deployment in md/OPERATOR_MANAGEMENT.md.
+- [x] Offline sandbox Maven packages (109 Order, 130 Payment tests), two
+  PostgreSQL HTTP integration tests, 16 operator and 12 contributor Node tests,
+  40 contributor Playwright tests, mocked transaction, bank, pricing and
+  directory screens at 320/1280, lint/build, NGINX checks and Worker dry runs.
+- [x] Investigation rollout and authenticated sandbox lookup confirmed.

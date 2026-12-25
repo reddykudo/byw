@@ -3,6 +3,8 @@ package in.byw.contributor.paymentaccount.adapter.persistence;
 import in.byw.contributor.application.ContributorFailure;
 import in.byw.contributor.paymentaccount.application.PaymentAccounts;
 import in.byw.contributor.paymentaccount.domain.PaymentAccount;
+import in.byw.contributor.eligibility.application.EligibilityLookup.Candidate;
+import in.byw.contributor.eligibility.application.PaymentEligibilityService;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -21,7 +23,50 @@ class PaymentAccountRepository implements PaymentAccounts {
             a.id, a.account_number_last_four, a.ifsc_code, a.bank_name, a.verification_status, a.status,
             a.verified_at, a.activated_at, a.deactivated_at, a.created_at, a.updated_at
             """;
+    // Bind a decision to both the reviewed row and the destination it could replace.
+    private static final String REVISION = """
+            concat_ws(':', c.version, a.id, a.version, current_account.id, current_account.version)
+            """;
+    private static final String REVIEW_FROM = """
+            FROM contributor_payment_accounts a
+            JOIN contributors c ON c.id = a.contributor_id AND c.deleted_at IS NULL
+            JOIN LATERAL (
+                SELECT id, status, verification_status, version, account_number_last_four
+                FROM contributor_payment_accounts
+                WHERE contributor_id = c.id AND deleted_at IS NULL
+                ORDER BY (status = 'ACTIVE') DESC, created_at DESC, id DESC LIMIT 1
+            ) current_account ON true
+            WHERE a.deleted_at IS NULL
+            """;
     private final JdbcTemplate jdbc;
+
+    @Override
+    public String revision(UUID contributorId, UUID paymentAccountId) {
+        return jdbc.queryForObject("SELECT " + REVISION + REVIEW_FROM + " AND c.id = ? AND a.id = ?",
+                String.class, contributorId, paymentAccountId);
+    }
+
+    @Override
+    public List<ReviewRow> queue(String username, String filter, int offset, int limit) {
+        String sql = "SELECT " + MASKED + ", " + REVISION + """
+                AS revision, c.id AS contributor_id, c.username, c.status AS contributor_status,
+                current_account.id AS candidate_id, current_account.status AS candidate_status,
+                current_account.verification_status AS candidate_verification,
+                CASE WHEN current_account.status = 'ACTIVE' THEN current_account.account_number_last_four END AS active_digits
+                """ + REVIEW_FROM + """
+                AND (? = '' OR c.username = ?)
+                AND (? = 'ALL' OR a.status = ? OR a.verification_status = ?)
+                ORDER BY a.created_at, a.id LIMIT ? OFFSET ?
+                """;
+        return jdbc.query(sql, (rows, index) -> {
+            var candidate = new Candidate(rows.getObject("contributor_id", UUID.class), rows.getString("username"),
+                    null, rows.getString("contributor_status"), rows.getObject("candidate_id", UUID.class),
+                    rows.getString("candidate_verification"), rows.getString("candidate_status"));
+            String reason = PaymentEligibilityService.ineligibilityReason(candidate);
+            return new ReviewRow(candidate.contributorId(), candidate.username(), candidate.contributorStatus(),
+                    masked(rows), rows.getString("revision"), rows.getString("active_digits"), reason == null, reason);
+        }, username, username, filter, filter, filter, limit, offset);
+    }
 
     PaymentAccountRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;

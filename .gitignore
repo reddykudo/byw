@@ -14,3 +14,9 @@ target/
 node_modules/
 dist/
 coverage/
+
+# Local diagnostics and deployment bundles
+/logs.txt
+*.env
+*.dump
+*.tar.gz

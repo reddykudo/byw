@@ -27,3 +27,7 @@ if ($reject_origin) { return 403; }
 add_header X-Content-Type-Options nosniff always;
 add_header Referrer-Policy no-referrer always;
 add_header Cache-Control no-store always;
+set $dashboard_cookie "";
+set $dashboard_csrf "";
+proxy_set_header Cookie $dashboard_cookie;
+proxy_set_header X-CSRF-TOKEN $dashboard_csrf;

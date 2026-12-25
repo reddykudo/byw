@@ -58,8 +58,11 @@ final class ProfileUpdateParser {
         if (update.has("socialLinks")) {
             links = parseLinks(update.get("socialLinks"));
         }
-        return new ProfileUpdate(update.has("biography"), update.path("biography").textValue(),
-                update.has("secondaryPhone"), update.path("secondaryPhone").textValue(), links, bytes);
+        // Presence flags distinguish an omitted field from an explicit null that clears it.
+        String biography = update.hasNonNull("biography") ? update.get("biography").stringValue() : null;
+        String secondaryPhone = update.hasNonNull("secondaryPhone") ? update.get("secondaryPhone").stringValue() : null;
+        return new ProfileUpdate(update.has("biography"), biography,
+                update.has("secondaryPhone"), secondaryPhone, links, bytes);
     }
 
     private static JsonNode parseProfile(String profileJson) {

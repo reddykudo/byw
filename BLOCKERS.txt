@@ -1,0 +1,47 @@
+ARSR | Sandbox follow-up and production gates | 25 December 2026
+Based on reported deployment checks and the repository review.
+
+01  CONTRIBUTOR DASHBOARD | deployed on contributor.arsr.shop
+    Public and authenticated flows share an origin. Retest cookie isolation,
+    CSRF, password rotation, profile uploads, concurrent bank replacement
+    and blocked sessions after changes. Finish keyboard, zoom and screen
+    reader checks. Retain the original portal for regression comparison.
+
+02  PAYMENT RELIABILITY | sandbox release
+    Verify deployed JAR and PAYMENT_WEBHOOK_CLOCK_SKEW_SECONDS using startup
+    logs. Test failed, dismissed, delayed, duplicate and out-of-order events,
+    retry, refresh, expiry, late capture and service outages on fresh fixtures.
+    Assert exactly one accepted capture, balanced entries and acknowledged
+    delivery. Document review of exhausted events. The existing Tea sandbox
+    hold is intentionally retained. Do not replay it or modify its records.
+
+03  WHATSAPP | blocks external notifications only
+    Custom template in review. Obtain approved Meta sender, template, language and credentials. Verify
+    opt-in delivery, withdrawal, timeout and deduplication with a test number.
+
+04  OPERATOR ACCESS | before real onboarding
+    Assign named operators and roles, enforce least privilege and audit access.
+    Verify onboarding, bank review, catalogue and commission changes and
+    incident review without ad hoc production database edits.
+
+05  OPERATIONS AND SECURITY | before live traffic
+    Rotate exposed credentials, monitor certificate expiry and test renewal.
+    Centralize redacted logs and alert on outages, holds, delivery backlog,
+    disk, memory and AWS spend. Prove alert delivery and assign responders.
+    Define availability targets and document single-node outage recovery.
+
+06  RELEASE AND DATA RECOVERY | before live traffic
+    CI/CD deferred for V1. Verify manual release reproduction, artifact checksums, rollback, API contract drift and load limits.
+    Encrypt backups, set retention and restore all databases and images into
+    isolation. Measure recovery time and data loss against agreed targets.
+
+07  SETTLEMENTS | deferred, required before paying contributors
+    Approve the manual settlement and current destination verification process.
+    Implement balance reconciliation, dual review, transfer references, failed
+    transfers, reversals and reporting. Test with sandbox records only.
+
+08  BUSINESS AND PROVIDER READINESS | live launch gate
+    Obtain provider and qualified business/legal review of collection and
+    transfers. Resolve refunds, disputes, tax, invoicing, retention, erasure,
+    contributor terms, privacy notices and verified support channels. Keep
+    checkout in test mode until live readiness is separately approved.

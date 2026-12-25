@@ -40,7 +40,7 @@ public class PaymentEligibilityService {
         });
     }
 
-    private String ineligibilityReason(Candidate candidate) {
+    public static String ineligibilityReason(Candidate candidate) {
         if ("BLOCKED".equals(candidate.contributorStatus())) return "CONTRIBUTOR_BLOCKED";
         if (!"ACTIVE".equals(candidate.contributorStatus())) return "CONTRIBUTOR_INACTIVE";
         if (candidate.paymentAccountId() == null) return "BANK_ACCOUNT_NOT_REGISTERED";

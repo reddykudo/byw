@@ -35,6 +35,13 @@ class InternalAccess implements HandlerInterceptor, WebMvcConfigurer {
 
     InternalAccess(Environment environment, LongSupplier nanoTime) {
         this.nanoTime = nanoTime;
+        String investigationKey = "INVESTIGATION_TO_PAYMENT_KEY";
+        if (environment.containsProperty(investigationKey) || environment.containsProperty(investigationKey + "_PREVIOUS")) {
+            if (!environment.matchesProfiles("sandbox") || environment.matchesProfiles("prod", "production")) {
+                throw new IllegalStateException("Investigation access requires sandbox");
+            }
+            register(environment, investigationKey, Set.of("GET /internal/v1/operator/payment-investigations/{orderId}"));
+        }
         register(environment, "ORDER_TO_PAYMENT_KEY", Set.of(
                 "POST /internal/v1/payments/fee-estimate",
                 "POST /internal/v1/payments/orders",

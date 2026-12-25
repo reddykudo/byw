@@ -4,8 +4,8 @@ protocol: http2
 edge-ip-version: "4"
 metrics: 127.0.0.1:20241
 ingress:
-  - hostname: ayw.arsr.shop
+  - hostname: contributor.arsr.shop
     service: http://127.0.0.1:8180
     originRequest:
-      httpHostHeader: ayw.arsr.shop
+      httpHostHeader: contributor.arsr.shop
   - service: http_status:404

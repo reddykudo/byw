@@ -33,7 +33,14 @@ class WebhookWorkerTest {
     private WebhookWorker worker(PaymentEvidenceWriter consumer) {
         ObjectProvider<PaymentEvidenceWriter> handlers = mock(ObjectProvider.class);
         when(handlers.getIfAvailable()).thenReturn(consumer);
-        return new WebhookWorker(jobs, provider, handlers);
+        return new WebhookWorker(jobs, provider, handlers, 2);
+    }
+
+    @Test
+    void rejectsUnsafeClockSkewAtStartup() {
+        for (int seconds : new int[]{-1, 31}) {
+            assertThrows(IllegalArgumentException.class, () -> new WebhookWorker(jobs, provider, null, seconds));
+        }
     }
 
     @Test

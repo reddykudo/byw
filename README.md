@@ -1,5 +1,21 @@
 # Appreciation Platform — V1
 
+## Recover the sandbox source
+
+Use Git with access to all four repositories. The parent pins each independent frontend at its tested commit.
+
+```sh
+git clone --branch v0.5.6-sandbox --recurse-submodules https://github.com/reddykudo/byw.git
+cd byw
+git submodule status --recursive
+```
+
+For an existing checkout with local edits, clone separately. For ongoing development use main and run `git submodule update --init --recursive` after pulling. Release tags identify sandbox source only. See [current blockers](BLOCKERS.txt), [task evidence](TASKS.md) and [operator setup](md/OPERATOR_MANAGEMENT.md).
+
+Build each service with Java 21 and Maven (`mvn test`, then `mvn -Psandbox -DskipTests package`). In each frontend use Node 24 and `npm ci`. Run `npm run build` for the website and contributor, and `npm test` for the operator. Deploy arsr-contributor before arsr-operator. Use wrangler.management.jsonc for management. Check the Access policy, MFA, secrets, OPERATOR_ORIGIN and the four dashboard flags MANAGEMENT_ENABLED, BANK_REVIEW_ENABLED, PRICING_ENABLED and INVESTIGATIONS_ENABLED after each rollout. The read-only config omits the management binding.
+
+Git cannot restore AWS data or credentials. Recover the original versioned encryption and HMAC keys, databases, contributor images, runtime secrets, TLS trust material and tunnel credentials from protected storage. Verify Flyway history before migrations. Never seed a restored database. Off-host restore testing remains open.
+
 India-first voluntary appreciation platform. Supporters (Appreciators) can thank approved Contributors using one fixed-price appreciation item without creating an account. Contributors have a private dashboard; the Operator manually manages onboarding, catalogue and commission. No custom amount, public admin API or live settlement in sandbox.
 
 ## Architecture

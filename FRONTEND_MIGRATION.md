@@ -1,5 +1,7 @@
 # Public frontend migration inventory
 
+**2026-12-25 update.** The inventory below records the original split. The dashboard and bank submission now live in frontend/arsr-contributor/src/features/dashboard on contributor.arsr.shop under /contributor. The Worker uses TUNNEL_ORIGIN. Operator features live in frontend/arsr-operator on goat.arsr.shop behind Access MFA. The original frontend is retained.
+
 Sources inspected before extraction. Original paths below are under frontend. Public feature files live in src/features/appreciation in both projects. New projects are independent Git roots inside frontend. BYW pins both private repositories as submodules. Use `git clone --recurse-submodules https://github.com/reddykudo/byw.git` or run `git submodule update --init --recursive` after pulling in an existing clone. The account needs read access to both private repositories. Publish app changes in the corresponding repository before updating the pointer in BYW.
 
 | Original route or feature | Source | Destination | Verification / dependency |
