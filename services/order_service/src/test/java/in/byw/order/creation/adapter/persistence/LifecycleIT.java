@@ -38,6 +38,7 @@ class LifecycleIT {
     private final OrderStatusService status = new OrderStatusService(store, payments, contributors, clock, log);
     private final RetryService retries = new RetryService(store, payments, status, clock, log);
     private final RecoveryService recovery = new RecoveryService(store, payments, retries, clock, log);
+    private final String migrationPassword = System.getenv().getOrDefault("ORDER_TEST_MIGRATION_PASSWORD", password);
     private final UUID orderId = UUID.randomUUID();
     private final UUID contributorId = UUID.randomUUID();
     private final UUID accountId = UUID.randomUUID();
@@ -112,7 +113,7 @@ class LifecycleIT {
 
     private int count(String table) throws Exception {
         String column = table.equals("audit_logs") ? "entity_id" : "order_id";
-        try (var connection = DriverManager.getConnection(url, "order_migration", password);
+        try (var connection = DriverManager.getConnection(url, "order_migration", migrationPassword);
              var query = connection.prepareStatement("SELECT count(*) FROM " + table + " WHERE " + column + "=?")) {
             query.setObject(1, orderId);
             try (var rows = query.executeQuery()) {
@@ -415,7 +416,7 @@ class LifecycleIT {
     }
 
     private void editFixture(String sql) throws Exception {
-        try (var connection = DriverManager.getConnection(url, "order_migration", password);
+        try (var connection = DriverManager.getConnection(url, "order_migration", migrationPassword);
              var statement = connection.prepareStatement(sql)) {
             statement.setObject(1, orderId);
             assertEquals(1, statement.executeUpdate());
@@ -449,7 +450,7 @@ class LifecycleIT {
     void twoWorkersSendOnceAfterCommitEvenWithoutSharingConsent() throws Exception {
         scheduleNotification();
         var calls = new java.util.concurrent.atomic.AtomicInteger();
-        var service = worker(due, (phone, amount) -> {
+        var service = worker(due, (phone, amount, jobId) -> {
             assertEquals("PROCESSING:1:null:null", notificationState());
             assertEquals("+919876543210", phone);
             assertEquals(10242, amount);
@@ -470,10 +471,10 @@ class LifecycleIT {
     @Test
     void retryRechecksConsentBeforeDecryption() throws Exception {
         scheduleNotification();
-        worker(due, (phone, amount) -> new WhatsAppSender.Result(WhatsAppSender.Outcome.SAFE_RETRY, null)).runOnce();
+        worker(due, (phone, amount, jobId) -> new WhatsAppSender.Result(WhatsAppSender.Outcome.SAFE_RETRY, null)).runOnce();
         assertTrue(jobs.claim(due.plusSeconds(59), due.plusSeconds(119)).isEmpty());
         editFixture("UPDATE order_appreciator_details SET whatsapp_consent=false, phone_encrypted='x' WHERE order_id=?");
-        worker(due.plusSeconds(60), (phone, amount) -> fail("no consent")).runOnce();
+        worker(due.plusSeconds(60), (phone, amount, jobId) -> fail("no consent")).runOnce();
         assertEquals("FAILED:2:NOT_ELIGIBLE:null", notificationState());
         assertEquals("SUCCESSFUL", store.read(orderId).status());
     }
@@ -485,7 +486,7 @@ class LifecycleIT {
         var stale = new NotificationStore.Job(job.id(), orderId, 1, job.version()-1, job.lockedUntil());
         assertFalse(jobs.finish(stale, due, NotificationStore.Status.SENT, null, "wamid.late", null));
         assertFalse(jobs.finish(job, due.plusSeconds(60), NotificationStore.Status.SENT, null, "wamid.late", null));
-        worker(due.plusSeconds(60), (phone, amount) -> fail("lease expired")).runOnce();
+        worker(due.plusSeconds(60), (phone, amount, jobId) -> fail("lease expired")).runOnce();
         assertEquals("UNKNOWN:1:LEASE_EXPIRED:null", notificationState());
         assertTrue(jobs.claim(due.plusSeconds(600), due.plusSeconds(660)).isEmpty());
         assertEquals("SUCCESSFUL", store.read(orderId).status());
@@ -495,7 +496,7 @@ class LifecycleIT {
     void corruptPhoneDoesNotSendOrChangeSuccessfulOrder() throws Exception {
         scheduleNotification();
         editFixture("UPDATE order_appreciator_details SET phone_encrypted='x' WHERE order_id=?");
-        worker(due, (phone, amount) -> fail("invalid phone")).runOnce();
+        worker(due, (phone, amount, jobId) -> fail("invalid phone")).runOnce();
         assertEquals("FAILED:1:PHONE_UNAVAILABLE:null", notificationState());
         assertEquals("SUCCESSFUL", store.read(orderId).status());
     }

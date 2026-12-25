@@ -14,5 +14,5 @@ public interface WhatsAppSender {
         @Override public String toString() { return "Result[" + outcome + "]"; }
     }
 
-    Result send(String phone, long totalPaidInPaise);
+    Result send(String phone, long totalPaidInPaise, java.util.UUID jobId);
 }

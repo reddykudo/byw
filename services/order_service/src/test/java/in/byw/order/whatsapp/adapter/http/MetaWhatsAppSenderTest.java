@@ -33,7 +33,7 @@ class MetaWhatsAppSenderTest {
         try {
             var url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/messages");
             var sender = new MetaWhatsAppSender(HttpClient.newHttpClient(), mapper, url, "fixture", "thanks", "en_IN");
-            return sender.send("+919876543210", 10242);
+            return sender.send("+919876543210", 10242, java.util.UUID.fromString("10000000-0000-4000-8000-000000000001"));
         } finally {
             server.stop(0);
         }
@@ -47,7 +47,7 @@ class MetaWhatsAppSenderTest {
         assertEquals(new Result(Outcome.ACCEPTED, "wamid.test"), result);
         assertEquals("Bearer fixture", authorization);
         assertEquals(mapper.readTree("""
-                {"messaging_product":"whatsapp","to":"919876543210","type":"template",
+                {"biz_opaque_callback_data":"10000000-0000-4000-8000-000000000001","messaging_product":"whatsapp","to":"919876543210","type":"template",
                  "template":{"name":"thanks","language":{"code":"en_IN"},
                  "components":[{"type":"body","parameters":[{"type":"text","text":"102.42"}]}]}}
                 """), request);
@@ -71,5 +71,38 @@ class MetaWhatsAppSenderTest {
                 {"error":{"code":1},"messages":[{"id":"wamid.test"}]}
                 """).outcome());
         assertEquals(8, calls.get());
+    }
+
+    @Test
+    void diagnosesUncertainResponsesWithoutLoggingProviderDataOrResending() throws Exception {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(MetaWhatsAppSender.class);
+        var events = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            assertEquals(Outcome.UNKNOWN, send(200, "private-body").outcome());
+            assertEquals(Outcome.UNKNOWN, send(200, """
+                    {"messages":[{"id":"wamid.private","message_status":"held_for_quality_assessment"}]}
+                    """).outcome());
+            assertEquals(Outcome.UNKNOWN, send(200, """
+                    {"messages":[{"id":"private-id"}]}
+                    """).outcome());
+            assertEquals(3, calls.get());
+            var steps = new java.util.ArrayList<String>();
+            for (var event : events.list) {
+                if (event.getLevel() != ch.qos.logback.classic.Level.WARN) continue;
+                assertNull(event.getThrowableProxy());
+                assertEquals("order_step", event.getFormattedMessage());
+                for (var field : event.getKeyValuePairs()) {
+                    assertFalse(field.toString().contains("private"));
+                    if (field.key.equals("step")) steps.add(field.value.toString());
+                    if (field.key.equals("status")) assertEquals(200, field.value);
+                }
+            }
+            assertEquals(java.util.List.of("invalidJson", "qualityHold", "invalidMessageId"), steps);
+        } finally {
+            logger.detachAppender(events);
+            events.stop();
+        }
     }
 }

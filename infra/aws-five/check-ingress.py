@@ -102,6 +102,14 @@ with tempfile.TemporaryDirectory() as directory, http.server.HTTPServer(("127.0.
             check(path,200,ip="192.0.2.18",**{"X-Manager-Key":"read"})
             assert backend.route == "/internal/v1/operator/"+suffix
             assert backend.headers["Host"] == target
+        webhook = "/api/v1/webhooks/whatsapp"
+        check(webhook,200,"POST","{}",**{"X-Hub-Signature-256":"fixture"})
+        assert backend.headers["X-Hub-Signature-256"] == "fixture"
+        check(webhook,200,**{"X-WhatsApp-Verify":"fixture","X-WhatsApp-Challenge":"123"})
+        assert backend.headers["X-WhatsApp-Verify"] == "fixture"
+        check(webhook,405,"PUT")
+        check("/api/v1/appreciation-items",200,**{"X-WhatsApp-Verify":"fixture"})
+        assert "X-WhatsApp-Verify" not in backend.headers
         print("PASS: operator routes and private headers")
         print("PASS: NGINX public routes, header isolation, webhook, payload limit and independent client budgets")
     finally:

@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -51,19 +52,20 @@ public final class MetaWhatsAppSender implements WhatsAppSender {
     }
 
     @Override
-    public Result send(String phone, long totalPaidInPaise) {
+    public Result send(String phone, long totalPaidInPaise, java.util.UUID jobId) {
         String amount = BigDecimal.valueOf(totalPaidInPaise, 2).toPlainString();
         var parameter = Map.of("type", "text", "text", amount);
         var body = Map.of("type", "body", "parameters", List.of(parameter));
         var content = Map.of("name", template, "language", Map.of("code", language), "components", List.of(body));
         var payload = Map.of("messaging_product", "whatsapp", "to", phone.substring(1),
-                "type", "template", "template", content);
+                "type", "template", "template", content, "biz_opaque_callback_data", jobId.toString());
         var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(5))
                 .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(mapper.writeValueAsBytes(payload))).build();
+        int status = 0;
         try {
             var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
-            int status = response.statusCode();
+            status = response.statusCode();
             LoggerFactory.getLogger(getClass()).atDebug().addKeyValue("layer", "client")
                     .addKeyValue("operation", "whatsapp").addKeyValue("status", status).log("order_step");
             var json = mapper.readTree(response.body());
@@ -71,24 +73,54 @@ public final class MetaWhatsAppSender implements WhatsAppSender {
                     && json.path("messages").size() == 1) {
                 var message = json.path("messages").path(0);
                 String id = message.path("id").asString("");
-                if (id.matches("wamid[.][A-Za-z0-9_+/=.:-]{1,249}")
-                        && (!message.has("message_status") || "accepted".equals(message.path("message_status").asString("")))) {
-                    return new Result(Outcome.ACCEPTED, id);
+                if (!id.matches("wamid[.][A-Za-z0-9_+/=.:-]{1,249}")) {
+                    return uncertain(status, "invalidMessageId");
                 }
+                if (message.has("message_status")) {
+                    String messageStatus = message.path("message_status").asString("");
+                    if ("held_for_quality_assessment".equals(messageStatus)) {
+                        return uncertain(status, "qualityHold");
+                    }
+                    if (!"accepted".equals(messageStatus)) {
+                        return uncertain(status, "unexpectedMessageStatus");
+                    }
+                }
+                return new Result(Outcome.ACCEPTED, id);
             }
             if (json.path("error").path("code").isIntegralNumber() && !json.has("messages")) {
+                if (status == 401 || status == 403 || json.path("error").path("code").asInt() == 190) {
+                    LoggerFactory.getLogger(getClass()).atWarn().addKeyValue("operation", "whatsapp")
+                            .addKeyValue("step", "authenticationRejected").addKeyValue("status", status).log("order_step");
+                }
                 if (status == 429) return new Result(Outcome.SAFE_RETRY, null);
                 if (status == 400 || status == 401 || status == 403 || status == 404) {
                     return new Result(Outcome.REJECTED, null);
                 }
             }
+            return uncertain(status, "unexpectedResponse");
         } catch (ConnectException | HttpConnectTimeoutException beforeSend) {
             return new Result(Outcome.SAFE_RETRY, null);
+        } catch (HttpTimeoutException timeout) {
+            return uncertain(status, "responseTimeout");
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-        } catch (IOException | RuntimeException uncertain) {
-            // A lost response may already have a provider message ID. Never replay it automatically.
+            return uncertain(status, "interrupted");
+        } catch (IOException failure) {
+            return uncertain(status, "transportFailure");
+        } catch (tools.jackson.core.JacksonException invalidJson) {
+            return uncertain(status, "invalidJson");
+        } catch (RuntimeException failure) {
+            return uncertain(status, "clientFailure");
         }
+    }
+
+    private static Result uncertain(int status, String reason) {
+        // Provider data and exception messages can contain personal information.
+        var warning = LoggerFactory.getLogger(MetaWhatsAppSender.class).atWarn()
+                .addKeyValue("layer", "client").addKeyValue("operation", "whatsapp")
+                .addKeyValue("step", reason);
+        if (status != 0) warning.addKeyValue("status", status);
+        warning.log("order_step");
         return new Result(Outcome.UNKNOWN, null);
     }
 }

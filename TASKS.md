@@ -392,3 +392,14 @@ npm ci, typecheck, lint and build passed. 11 gateway tests and 36 mocked Chromiu
   40 contributor Playwright tests, mocked transaction, bank, pricing and
   directory screens at 320/1280, lint/build, NGINX checks and Worker dry runs.
 - [x] Investigation rollout and authenticated sandbox lookup confirmed.
+
+### T048 — 2026-12-25 sandbox delivery investigation
+
+Template arsr_appreciation_confirmation (en) approved. The recipient confirmed one ₹51.20 acknowledgement. Order recorded UNKNOWN / SEND_UNCERTAIN after one attempt without a provider ID. The aggregate count of four measures four stages. The original cause is undetermined. Preserve the job and do not replay. Local adapter diagnostics record a fixed reason and HTTP status when available, with no provider body, credentials or exception details. Seven focused tests passed. Deployment and validation on a fresh opted-in sandbox order remain open.
+
+### T048 — WhatsApp status tracking | local sandbox candidate
+
+- [x] Order V7 append-only delivery events and summary, signed callbacks, job correlation, bounded metrics, gateway and NGINX allowlist. See md/WHATSAPP_DELIVERY.md.
+- [x] Offline clean Order suite 110 passed. Disposable PostgreSQL Flyway migrate/validate and 23 integration tests passed including consent, concurrency and replay. Contributor gateway 13 and browser 40 passed. NGINX checks, Vite build, Wrangler dry-run and sandbox JAR succeeded.
+- [x] Operator confirmed order_db backup, V7 migration and grants, strict TLS certificate replacement, Order deployment, direct challenge and signature rejection checks, NGINX routing and existing API checks on 2026-12-25.
+- [ ] Verify public Worker rollout and query log redaction before Meta registration. Confirm the system user token expiration, assign rotation ownership, verify Meta subscription and observe a fresh consented delivery. Preserve the historical uncertain result. External alerts and production number remain open.

@@ -24,7 +24,7 @@ class WhatsAppServiceTest {
 
     @Test
     void onlySafeFailuresRescheduleAndStopAtThree() {
-        when(sender.send(anyString(), anyLong())).thenReturn(new Result(Outcome.SAFE_RETRY, null));
+        when(sender.send(anyString(), anyLong(), any(UUID.class))).thenReturn(new Result(Outcome.SAFE_RETRY, null));
         Job first = attempt(1);
         service.runOnce();
         verify(store).finish(first, now, Status.PENDING, now.plusSeconds(60), null, "SAFE_RETRY");
@@ -38,7 +38,7 @@ class WhatsAppServiceTest {
 
     @Test
     void ambiguousResponseAndProviderExceptionsNeverScheduleAnotherAttempt() {
-        when(sender.send(anyString(), anyLong())).thenReturn(new Result(Outcome.UNKNOWN, null))
+        when(sender.send(anyString(), anyLong(), any(UUID.class))).thenReturn(new Result(Outcome.UNKNOWN, null))
                 .thenThrow(new IllegalStateException("private provider response"));
         for (int i = 0; i < 2; i++) {
             Job job = attempt(1);
@@ -50,7 +50,7 @@ class WhatsAppServiceTest {
     @Test
     void permanentRejectionStopsImmediately() {
         Job job = attempt(1);
-        when(sender.send(anyString(), anyLong())).thenReturn(new Result(Outcome.REJECTED, null));
+        when(sender.send(anyString(), anyLong(), any(UUID.class))).thenReturn(new Result(Outcome.REJECTED, null));
         service.runOnce();
         verify(store).finish(job, now, Status.FAILED, null, null, "PROVIDER_REJECTED");
     }

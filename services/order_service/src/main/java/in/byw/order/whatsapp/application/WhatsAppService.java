@@ -72,7 +72,7 @@ public final class WhatsAppService {
         step.accept("sending");
         WhatsAppSender.Result result;
         try {
-            result = sender.send(phone, recipient.get().totalPaidInPaise());
+            result = sender.send(phone, recipient.get().totalPaidInPaise(), job.id());
         } catch (RuntimeException uncertain) {
             finish(job, Status.UNKNOWN, null, null, "SEND_UNCERTAIN");
             return;

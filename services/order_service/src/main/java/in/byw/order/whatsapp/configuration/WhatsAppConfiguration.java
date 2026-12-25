@@ -34,6 +34,12 @@ class WhatsAppConfiguration {
         if (attempts < 1 || attempts > 3 || delays.size() < attempts - 1) {
             throw new IllegalArgumentException("Invalid WhatsApp attempts or retry delays");
         }
+        String expiry = env.getProperty("WHATSAPP_TOKEN_EXPIRES_AT");
+        if (expiry != null) {
+            var expiresAt = java.time.Instant.parse(expiry);
+            io.micrometer.core.instrument.Gauge.builder("order.whatsapp.token.remaining.seconds",
+                    () -> java.time.Duration.between(clock.instant(), expiresAt).getSeconds()).register(metrics);
+        }
         var sender = new MetaWhatsAppSender(mapper, env.getRequiredProperty("WHATSAPP_GRAPH_VERSION"),
                 env.getRequiredProperty("WHATSAPP_PHONE_NUMBER_ID"), env.getRequiredProperty("WHATSAPP_ACCESS_TOKEN"),
                 env.getRequiredProperty("WHATSAPP_TEMPLATE"), env.getRequiredProperty("WHATSAPP_LANGUAGE"));
