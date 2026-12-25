@@ -105,4 +105,49 @@ class MetaWhatsAppSenderTest {
             events.stop();
         }
     }
+
+    @Test
+    void logsOnlyBoundedCodesAndRetryDecisionForProviderErrors() throws Exception {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(MetaWhatsAppSender.class);
+        var events = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            assertEquals(Outcome.REJECTED, send(400, """
+                    {"error":{"code":100,"error_subcode":33,"message":"private","error_data":{"details":"private"}}}
+                    """).outcome());
+            assertEquals(Outcome.REJECTED, send(401, """
+                    {"error":{"code":190,"error_subcode":463}}
+                    """).outcome());
+            assertEquals(Outcome.SAFE_RETRY, send(429, """
+                    {"error":{"code":130429,"error_subcode":"private"}}
+                    """).outcome());
+            assertEquals(Outcome.UNKNOWN, send(500, """
+                    {"error":{"code":999999999999,"error_subcode":999999999999}}
+                    """).outcome());
+            assertEquals(4, calls.get());
+            var warnings = new java.util.ArrayList<java.util.Map<String,Object>>();
+            for (var event : events.list) {
+                if (event.getLevel() != ch.qos.logback.classic.Level.WARN) continue;
+                assertEquals("order_step", event.getFormattedMessage());
+                assertNull(event.getThrowableProxy());
+                var fields = new java.util.HashMap<String,Object>();
+                for (var field : event.getKeyValuePairs()) fields.put(field.key, field.value);
+                warnings.add(fields);
+            }
+            assertEquals(4, warnings.size());
+            assertEquals(java.util.Map.of("layer","client","operation","whatsapp","step","providerRejected",
+                    "status",400,"metaCode",100,"metaSubcode",33,"retryEligible",false), warnings.get(0));
+            assertEquals("authenticationRejected", warnings.get(1).get("step"));
+            assertEquals(463, warnings.get(1).get("metaSubcode"));
+            assertEquals(true, warnings.get(2).get("retryEligible"));
+            assertFalse(warnings.get(2).containsKey("metaSubcode"));
+            assertFalse(warnings.get(3).containsKey("metaCode"));
+            assertFalse(warnings.get(3).containsKey("metaSubcode"));
+            assertEquals(false, warnings.get(3).get("retryEligible"));
+        } finally {
+            logger.detachAppender(events);
+            events.stop();
+        }
+    }
 }

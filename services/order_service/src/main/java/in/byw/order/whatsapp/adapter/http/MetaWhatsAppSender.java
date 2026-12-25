@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.LoggerFactory;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 public final class MetaWhatsAppSender implements WhatsAppSender {
@@ -87,15 +88,9 @@ public final class MetaWhatsAppSender implements WhatsAppSender {
                 }
                 return new Result(Outcome.ACCEPTED, id);
             }
-            if (json.path("error").path("code").isIntegralNumber() && !json.has("messages")) {
-                if (status == 401 || status == 403 || json.path("error").path("code").asInt() == 190) {
-                    LoggerFactory.getLogger(getClass()).atWarn().addKeyValue("operation", "whatsapp")
-                            .addKeyValue("step", "authenticationRejected").addKeyValue("status", status).log("order_step");
-                }
-                if (status == 429) return new Result(Outcome.SAFE_RETRY, null);
-                if (status == 400 || status == 401 || status == 403 || status == 404) {
-                    return new Result(Outcome.REJECTED, null);
-                }
+            JsonNode error = json.path("error");
+            if (error.path("code").isIntegralNumber() && !json.has("messages")) {
+                return providerError(status, error);
             }
             return uncertain(status, "unexpectedResponse");
         } catch (ConnectException | HttpConnectTimeoutException beforeSend) {
@@ -112,6 +107,35 @@ public final class MetaWhatsAppSender implements WhatsAppSender {
         } catch (RuntimeException failure) {
             return uncertain(status, "clientFailure");
         }
+    }
+
+    private static Result providerError(int status, JsonNode error) {
+        Outcome outcome = switch (status) {
+            case 429 -> Outcome.SAFE_RETRY;
+            case 400, 401, 403, 404 -> Outcome.REJECTED;
+            default -> Outcome.UNKNOWN;
+        };
+        JsonNode code = error.path("code");
+        JsonNode subcode = error.path("error_subcode");
+        String step = switch (outcome) {
+            case SAFE_RETRY -> "throttled";
+            case REJECTED -> "providerRejected";
+            default -> "unexpectedResponse";
+        };
+        if (status == 401 || status == 403 || (code.canConvertToInt() && code.asInt() == 190)) {
+            step = "authenticationRejected";
+        }
+        // Only bounded numeric codes are safe. Provider messages may include recipient details.
+        var warning = LoggerFactory.getLogger(MetaWhatsAppSender.class).atWarn()
+                .addKeyValue("layer", "client").addKeyValue("operation", "whatsapp")
+                .addKeyValue("step", step).addKeyValue("status", status)
+                .addKeyValue("retryEligible", outcome == Outcome.SAFE_RETRY);
+        if (code.canConvertToInt()) warning.addKeyValue("metaCode", code.asInt());
+        if (subcode.isIntegralNumber() && subcode.canConvertToInt()) {
+            warning.addKeyValue("metaSubcode", subcode.asInt());
+        }
+        warning.log("order_step");
+        return new Result(outcome, null);
     }
 
     private static Result uncertain(int status, String reason) {

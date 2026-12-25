@@ -71,7 +71,10 @@ ORDER BY j.created_at DESC LIMIT 10;
 Inspect local Actuator metrics order.whatsapp.steps and order.whatsapp.webhooks.
 Investigate increases in UNKNOWN, FAILED, workerError, leaseExpired, failed,
 storageError, unmatched, wrongAccount, wrongSender and malformed. Look for
-authenticationRejected in Order logs. Watch invalidSignature spikes. Alert on
+authenticationRejected, providerRejected and throttled in Order logs.
+Client warnings include HTTP status, bounded numeric metaCode and optional
+metaSubcode when provided, and retryEligible before the worker attempt limit.
+Never reset a failed job to collect diagnostics. Use a fresh opted-in test. Watch invalidSignature spikes. Alert on
 order.whatsapp.token.remaining.seconds below seven days when configured.
 This gauge uses operator-supplied expiry, not a Meta introspection request.
 Metrics are local. External alert routing and production sender approval are
