@@ -13,9 +13,9 @@ sed '/^\\getenv migration_password ORDER/,$d' ../../infra/init/01-databases.sql 
 export CONTRIBUTOR_DB_URL="jdbc:postgresql://127.0.0.1:$PGPORT/contributor_db"
 export FLYWAY_URL="$CONTRIBUTOR_DB_URL" FLYWAY_USER=contributor_migration FLYWAY_PASSWORD="$CONTRIBUTOR_MIGRATION_PASSWORD"
 mvn -o -B flyway:migrate flyway:validate
-export OPERATOR_TEST_IMAGES="$temp/images" CONTRIBUTOR_MANAGER_ID=sandbox-test
+export OPERATOR_TEST_IMAGES="$temp/images" CONTRIBUTOR_MANAGER_ID=sandbox-test CONTRIBUTOR_OPERATOR_ID=sandbox-bank
 export CONTRIBUTOR_AES_VERSION=1 CONTRIBUTOR_AES_KEYS="1:$(openssl rand -base64 32 | tr '+/' '-_')"
-for name in CONTRIBUTOR_EMAIL_HMAC_KEY CONTRIBUTOR_PHONE_HMAC_KEY MANAGER_TO_CONTRIBUTOR_KEY ORDER_TO_CONTRIBUTOR_KEY CONTRIBUTOR_TO_ORDER_KEY CONTRIBUTOR_TO_PAYMENT_KEY; do
+for name in CONTRIBUTOR_EMAIL_HMAC_KEY CONTRIBUTOR_PHONE_HMAC_KEY OPERATOR_TO_CONTRIBUTOR_KEY MANAGER_TO_CONTRIBUTOR_KEY ORDER_TO_CONTRIBUTOR_KEY CONTRIBUTOR_TO_ORDER_KEY CONTRIBUTOR_TO_PAYMENT_KEY; do
     export "$name=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')"
 done
 if [[ "$(uname -sm)" == "Darwin arm64" ]]; then export SPRING_PROFILES_INCLUDE=operator-image-fixture; fi
@@ -23,3 +23,5 @@ export PAYMENT_BASE_URL=http://127.0.0.1:8083 ORDER_BASE_URL=http://127.0.0.1:80
 mvn -B -o -Psandbox -Dtest=OperatorManagementIT,ContributorSandboxIT test
 test "$(psql -XAt -d contributor_db -c "SELECT count(*) FROM audit_logs WHERE actor_id='sandbox-test' AND actor_type='OPERATOR' AND reason LIKE 'gcm:%' AND request_id IS NOT NULL")" = 8
 echo 'Verified 8 operator audit entries'
+test "$(psql -XAt -d contributor_db -c "SELECT count(*) FROM audit_logs WHERE actor_id='sandbox-bank' AND actor_type='OPERATOR' AND reason LIKE 'gcm:%' AND request_id IS NOT NULL")" = 8
+echo 'Verified 8 bank review audit entries'

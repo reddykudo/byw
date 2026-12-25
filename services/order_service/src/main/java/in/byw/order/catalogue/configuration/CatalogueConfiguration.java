@@ -1,5 +1,6 @@
 package in.byw.order.catalogue.configuration;
 
+import in.byw.order.catalogue.application.PricingService;
 import in.byw.order.catalogue.application.CatalogueEvents;
 import in.byw.order.catalogue.application.CatalogueItems;
 import in.byw.order.catalogue.application.CatalogueService;
@@ -15,6 +16,11 @@ import org.springframework.context.annotation.Profile;
 @Profile("sandbox")
 class CatalogueConfiguration {
     private static final Logger logger = LoggerFactory.getLogger(CatalogueEvents.class);
+
+    @Bean
+    PricingService pricingService(PricingService.Store store) {
+        return new PricingService(store);
+    }
 
     @Bean
     CatalogueEvents catalogueEvents() {

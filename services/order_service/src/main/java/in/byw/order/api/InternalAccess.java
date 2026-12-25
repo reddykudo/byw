@@ -44,6 +44,19 @@ class InternalAccess implements HandlerInterceptor, WebMvcConfigurer {
 
     InternalAccess(Environment environment, LongSupplier nanoTime) {
         this.nanoTime = nanoTime;
+        String operator = environment.getProperty("ORDER_OPERATOR_ID", "");
+        if (!operator.isEmpty() || environment.containsProperty("OPERATOR_TO_ORDER_KEY")
+                || environment.containsProperty("OPERATOR_TO_ORDER_KEY_PREVIOUS")) {
+            if (!environment.matchesProfiles("sandbox") || environment.matchesProfiles("prod", "production")
+                    || !operator.matches("[a-zA-Z][a-zA-Z0-9._-]{0,63}")) {
+                throw new IllegalStateException("Invalid sandbox pricing operator configuration");
+            }
+            register(environment, "OPERATOR_TO_ORDER_KEY", Set.of(
+                    "GET /internal/v1/operator/pricing",
+                    "POST /internal/v1/operator/items",
+                    "PATCH /internal/v1/operator/items/{itemId}",
+                    "POST /internal/v1/operator/commissions"));
+        }
         register(environment, "PAYMENT_TO_ORDER_KEY", Set.of(
                 "POST /internal/v1/orders/payment-events"));
         register(environment, "CONTRIBUTOR_TO_ORDER_KEY", Set.of(

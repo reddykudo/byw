@@ -118,3 +118,141 @@ each frontend, npm run build in arsr-contributor, and run
 node infra/aws-five/check-operator-ui.mjs from the parent checkout with the
 contributor Playwright dev dependencies and Chromium installed. This last
 cross-project test uses mocked responses and adds no runtime dependencies.
+
+## Phase 5.3 · Sandbox bank review
+
+Use Contributors → Bank reviews on goat.arsr.shop. This is a separate permission
+for the same named operator. The browser never receives service keys, holder
+names, complete account numbers, encrypted fields or audit reasons from the server.
+Identify the submission by its reference and check ownership privately. A masked
+number alone cannot establish ownership. If evidence is missing, leave it pending
+or reject with a reason. No verification provider or transfer is involved.
+
+The existing private binding maps the following suffixes from /api/v1/operator
+to /internal/v1/operator. Both use the envelope and error rules above.
+
+* GET /payment-accounts returns PAYMENT_ACCOUNT_QUEUE_FETCHED with accounts,
+  page and hasNext. Exact username is optional (7–20 lowercase letters or
+  digits). Page starts at 1, up to 99999, 20 accounts per page, oldest first.
+  Filter values are PENDING (default), REJECTED, ACTIVE, BLOCKED, INACTIVE
+  and ALL. The first two match verification, the next three match account
+  status. A blocked pending account needs unblocking before a decision.
+  Use filter=ALL with username to see retained accounts and their latest
+  timestamps. This is account history, not an audit log export.
+* Each row has contributorId, username, contributorStatus, account (existing
+  masked response), revision, activeLastFour, paymentEligible and reason.
+  Eligibility describes the contributor across accounts. A pending replacement
+  can coexist with eligibility through an approved destination.
+* PATCH /contributors/{contributorId}/payment-accounts/{paymentAccountId}
+  accepts verificationStatus, status, reason (required, max 300 UTF-8 bytes)
+  and the revision string returned by the queue. Returns PAYMENT_ACCOUNT_UPDATED
+  with the masked account. Refresh the queue after saving. Missing revision
+  returns 400. A changed contributor, target or current destination returns
+  409. The revision is a concurrency check, never authorization. Re-read
+  before retrying any uncertain result.
+
+The existing Contributor payment account transition rules apply. Verify only
+leaves the account inactive. Verify and activate also deactivates any previous
+destination under the same contributor lock and transaction. Rejection is final.
+Unblock restores inactive status. Approval never changes historical order or
+payment references. The original direct internal review endpoint remains
+compatible and is never routed by the dashboard. No migration beyond V6.
+
+### Manual rollout
+
+1. Keep MFA for the entire operator hostname. Configure CONTRIBUTOR_OPERATOR_ID
+   with the named audit identity and OPERATOR_TO_CONTRIBUTOR_KEY with a separate
+   random base64url credential (43–128 characters) in the protected Contributor
+   environment. Do not reuse manager or Order credentials. Deploy the updated
+   sandbox JAR and check readiness. Keep the previous JAR and environment.
+2. Back up and replace /etc/nginx/byw/operator.inc from infra/aws-five,
+   run nginx -t and reload on success. Keep the existing loopback listener.
+3. Deploy arsr-contributor with the updated OperatorOrigin entrypoint before
+   arsr-operator using wrangler.management.jsonc. Preserve existing runtime
+   secrets and flags. Add the same OPERATOR_TO_CONTRIBUTOR_KEY as a secret
+   only on arsr-operator and set BANK_REVIEW_ENABLED=true last.
+4. Verify public denial and manager-only denial. In the MFA session use a
+   disposable sandbox contributor to check replacement, stale decisions,
+   eligibility and encrypted audit entries. No real bank or payment data.
+5. Disable the flag first to roll back. Remove the Worker bank key and revoke
+   its backend credential if no other authorized client uses it. Restore the
+   previous artifacts if needed. Preserve historical decisions and audit rows.
+
+## Phases 5.4 and 5.5 · Global catalogue and commission
+
+The approved sandbox pricing workflow replaces direct SQL for routine item and
+commission changes (CAT-01 through CAT-06, ORD-03, PAY-03 and PAY-06). The
+Order Service owns both settings. Existing public endpoints and financial
+snapshots stay unchanged. No provider, payout or settlement operations occur.
+
+Open Contributors → Items and commission at https://goat.arsr.shop/pricing.
+The browser uses /api/v1/operator and the existing private binding and NGINX
+map only these suffixes to Order /internal/v1/operator. Same envelope,
+request IDs, no-store, error mapping and origin/CSRF rules as above. No
+query parameters. Use JSON writes up to 4096 bytes.
+
+| Method and suffix | Body | Response data |
+|---|---|---|
+| GET /pricing | none | 200 PRICING_FETCHED with items and commissions |
+| POST /items | name, icon, priceInPaise, active, reason | 201 APPRECIATION_ITEM_CREATED with id |
+| PATCH /items/{itemId} | all create fields and observed version | 200 APPRECIATION_ITEM_UPDATED with id |
+| POST /commissions | expectedId of current rate, commissionRateBps, reason | 201 COMMISSION_CREATED with id |
+
+Items contain id, name, icon, priceInPaise, active and version. Use a unique
+case-insensitive name (1–25 characters), one emoji and positive whole rupees
+expressed as integer paise. The existing catalogue limit is 20 active items.
+Deactivate or reactivate by editing. No delete route. New items default to
+inactive in the form. Confirm changes before saving.
+
+The commission history includes id, commissionRateBps, effectiveFrom and
+effectiveUntil. An open interval is current. Supply no expectedId only when
+initializing an empty table. Integer basis points range from 0 through 2000
+(0–20%). The new rate takes effect immediately on the appreciation amount,
+excluding gateway charges. Existing orders and retries retain their snapshots.
+Every write requires a nonblank single-line reason of at most 300 characters.
+Order audit stores that reason as text. Never include personal or bank details.
+Invalid input returns 400. Duplicate names, stale edits, missing item targets,
+unchanged submissions and exceeding the active limit return 409. Refresh and
+review current data before resubmitting. Never automatically retry writes.
+
+Order V6 grants runtime execution of two fixed SQL functions. Direct pricing
+table grants are unchanged. Audit requires operator identity, request ID and
+reason on pricing writes. The advisory lock 10002 serializes catalogue writes.
+Commission replacement uses 10001 exclusively to coordinate with checkout's
+shared lock. Closing the old period and opening the new one share a timestamp
+and a transaction. No historical rate is overwritten or deleted.
+
+## Combined sandbox rollout for 5.3–5.5
+
+Use this sequence once in place of the standalone bank rollout above.
+
+1. Retain Access MFA and the exact operator email policy. Back up order_db,
+   both service JARs and environments, operator.inc and Worker versions.
+   Keep BANK_REVIEW_ENABLED and PRICING_ENABLED off. Check the running
+   Contributor database already has its own V6 operator management migration.
+2. In services/order_service use the existing verified TLS tunnel and Order
+   migration account. Run mvn flyway:info and confirm V1–V5 succeeded and
+   only V6__operator_pricing.sql is pending on order_db. Run mvn flyway:migrate
+   flyway:validate and check history, item count and current commission.
+   Do not rerun the seed or apply Order V6 to the Contributor database.
+3. Deploy the updated Contributor JAR with CONTRIBUTOR_OPERATOR_ID and
+   OPERATOR_TO_CONTRIBUTOR_KEY, then the Order JAR with ORDER_OPERATOR_ID
+   and OPERATOR_TO_ORDER_KEY. Use the named audit identity and separate
+   random base64url credentials of 43–128 characters, distinct from every
+   existing internal key. Check each service's local readiness before moving on.
+4. Install the combined infra/aws-five/operator.inc once. Run nginx -t and
+   reload after validation. Verify public operator paths remain denied.
+5. Deploy arsr-contributor once and then arsr-operator once with
+   wrangler.management.jsonc. Keep OPERATOR_ORIGIN, Access secrets,
+   MANAGEMENT_ENABLED and the manager key. Configure matching bank and Order
+   keys as operator Worker runtime secrets only. Enable BANK_REVIEW_ENABLED
+   and PRICING_ENABLED (literal true) after the dependencies are ready.
+6. Verify MFA, denied public access, masked queue, item listing, active rate
+   and history. Use disposable sandbox fixtures for write checks and inspect
+   audit records. Check public prices and existing order snapshots. Never
+   change a shared commission just to test connectivity.
+
+Rollback by disabling the flags, restoring Worker versions, proxy and JARs
+with their prior environments. Keep migration and audit history. Disabling
+the UI does not revert prices or rates. Make any approved corrective changes
+through a new audited decision.

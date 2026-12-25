@@ -4,6 +4,7 @@ import in.byw.contributor.auth.application.PasswordHashing;
 import in.byw.contributor.application.ContributorFailure;
 import in.byw.contributor.auth.application.ContributorAuthenticationService;
 import in.byw.contributor.privacy.FieldEncryption;
+import in.byw.contributor.paymentaccount.application.PaymentAccountService;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
@@ -40,6 +41,81 @@ class OperatorManagementIT {
                 public void discard(String key) {}
             };
         }
+    }
+
+    @Autowired PaymentAccountService bank;
+
+    private JsonNode pending() throws Exception {
+        var response = call("GET", "payment-accounts?username=testoperator", null, System.getenv("OPERATOR_TO_CONTRIBUTOR_KEY"));
+        assertEquals(200, response.statusCode());
+        assertFalse(response.body().contains("000123456789"));
+        assertFalse(response.body().contains("Fixture Holder"));
+        return mapper.readTree(response.body()).get("data").get("accounts");
+    }
+
+    private void bankReviews(UUID id) throws Exception {
+        String credential = System.getenv("OPERATOR_TO_CONTRIBUTOR_KEY");
+        assertEquals(403, call("GET", "payment-accounts", null, key).statusCode());
+        assertEquals(403, call("GET", "categories", null, credential).statusCode());
+        assertEquals(400, call("GET", "payment-accounts?page=1&page=2", null, credential).statusCode());
+        var details = new PaymentAccountService.Details("Fixture Holder","000123456789","000123456789","SBIN0001234");
+        String path = "contributors/" + id + "/payment-accounts/";
+        try (var context = org.slf4j.MDC.putCloseable("requestId", UUID.randomUUID().toString())) {
+            bank.submit(id, details);
+            bank.submit(id, details);
+        }
+        var rows = pending();
+        assertEquals(2, rows.size());
+        var decision = new HashMap<String,String>();
+        decision.put("status","ACTIVE");
+        decision.put("verificationStatus","VERIFIED");
+        decision.put("reason","Manual approval");
+        String first = path + rows.get(0).get("account").get("paymentAccountId").asString();
+        String second = path + rows.get(1).get("account").get("paymentAccountId").asString();
+        assertEquals(400, call("PATCH",first,decision,credential).statusCode());
+        decision.put("revision", rows.get(0).get("revision").asString());
+        assertEquals(403, call("PATCH",first,decision,key).statusCode());
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> approve = () -> call("PATCH",first,decision,credential).statusCode();
+            var left = pool.submit(approve);
+            var right = pool.submit(approve);
+            assertEquals(Set.of(200,409),Set.of(left.get(),right.get()));
+        }
+        decision.put("revision",rows.get(1).get("revision").asString());
+        assertEquals(409,call("PATCH",second,decision,credential).statusCode());
+        var replacement = pending().get(0);
+        assertTrue(replacement.get("paymentEligible").asBoolean());
+        assertEquals("6789",replacement.get("activeLastFour").asString());
+        decision.put("revision",replacement.get("revision").asString());
+        assertEquals(200,call("PATCH",second,decision,credential).statusCode());
+        assertTrue(pending().isEmpty());
+        for (String status : List.of("BLOCKED","INACTIVE","ACTIVE","INACTIVE")) {
+            var history = call("GET","payment-accounts?filter=ALL&username=testoperator",null,credential);
+            var accounts = mapper.readTree(history.body()).get("data").get("accounts");
+            assertEquals(2, accounts.size());
+            assertEquals("INACTIVE",accounts.get(0).get("account").get("status").asString());
+            decision.put("revision",accounts.get(1).get("revision").asString());
+            decision.put("status",status);
+            assertEquals(200,call("PATCH",second,decision,credential).statusCode());
+        }
+        try (var context = org.slf4j.MDC.putCloseable("requestId", UUID.randomUUID().toString())) {
+            bank.submit(id, details);
+        }
+        var last = pending().get(0);
+        assertFalse(last.get("paymentEligible").asBoolean());
+        String target = path + last.get("account").get("paymentAccountId").asString();
+        decision.put("revision",last.get("revision").asString());
+        decision.put("verificationStatus","REJECTED");
+        decision.put("reason"," ");
+        assertEquals(400,call("PATCH",target,decision,credential).statusCode());
+        decision.put("reason","Unable to verify ownership");
+        assertEquals(200,call("PATCH",target,decision,credential).statusCode());
+        var rejected = call("GET","payment-accounts?filter=REJECTED&username=testoperator",null,credential);
+        var rowsRejected = mapper.readTree(rejected.body()).get("data").get("accounts");
+        assertEquals(1, rowsRejected.size());
+        decision.put("revision",rowsRejected.get(0).get("revision").asString());
+        decision.put("verificationStatus","VERIFIED");
+        assertEquals(409,call("PATCH",target,decision,credential).statusCode());
     }
 
     @LocalServerPort int port;
@@ -130,6 +206,7 @@ class OperatorManagementIT {
             var second = pool.submit(activate);
             assertEquals(Set.of(200,409),Set.of(first.get(),second.get()));
         }
+        bankReviews(id);
         jdbc.update("INSERT INTO spring_session VALUES (?,?,1,1,3600,9999999999999,?)",
                 UUID.randomUUID().toString(),UUID.randomUUID().toString(),id.toString());
         request("PATCH",path+"/status",Map.of("version",2,"status","BLOCKED","reason","Review"),200);

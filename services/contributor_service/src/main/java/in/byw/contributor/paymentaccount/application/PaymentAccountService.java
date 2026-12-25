@@ -97,6 +97,35 @@ public class PaymentAccountService {
     }
 
     public PaymentAccount review(String operatorId, UUID contributorId, UUID paymentAccountId, Review review) {
+        return applyReview(operatorId, contributorId, paymentAccountId, review, null);
+    }
+
+    public record Queue(List<PaymentAccounts.ReviewRow> accounts, int page, boolean hasNext) {}
+    public record Decision(String verificationStatus, String status, String reason, String revision) {
+        @Override public String toString() { return "Decision[redacted]"; }
+    }
+
+    public Queue queue(String username, String filter, String page) {
+        if (!username.matches("(?:[a-z0-9]{7,20})?") || !page.matches("[1-9][0-9]{0,4}")
+                || !Set.of("PENDING", "ACTIVE", "BLOCKED", "INACTIVE", "REJECTED", "ALL").contains(filter)) {
+            throw new ContributorFailure.InvalidInput();
+        }
+        int number = Integer.parseInt(page);
+        int size = 20;
+        var rows = accounts.queue(username, filter, (number - 1) * size, size + 1);
+        return new Queue(rows.subList(0, Math.min(size, rows.size())), number, rows.size() > size);
+    }
+
+    public PaymentAccount decide(String operatorId, UUID contributorId, UUID paymentAccountId, Decision decision) {
+        if (decision == null || decision.revision() == null || decision.revision().isBlank()) {
+            throw new ContributorFailure.InvalidInput();
+        }
+        Review review = new Review(decision.verificationStatus(), decision.status(), decision.reason());
+        return applyReview(operatorId, contributorId, paymentAccountId, review, decision.revision());
+    }
+
+    private PaymentAccount applyReview(String operatorId, UUID contributorId, UUID paymentAccountId,
+                                       Review review, String revision) {
         events.checking(ACCOUNT_REVIEW);
         if (operatorId == null || operatorId.isBlank()) throw new ContributorFailure.Unauthenticated();
         if (review == null || review.reason() == null || review.reason().isBlank()
@@ -115,6 +144,9 @@ public class PaymentAccountService {
             events.progress(ACCOUNT_REVIEW, LOCK_ACCOUNT);
             PaymentAccount account = accounts.lockAccount(contributorId, paymentAccountId);
             events.progress(ACCOUNT_REVIEW, CHECK_TRANSITION);
+            if (revision != null && !revision.equals(accounts.revision(contributorId, paymentAccountId))) {
+                throw new ContributorFailure.Conflict();
+            }
             checkTransition(account, review);
             Instant now = clock.instant();
             if ("ACTIVE".equals(review.status())) {

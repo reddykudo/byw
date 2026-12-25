@@ -80,6 +80,21 @@ with tempfile.TemporaryDirectory() as directory, http.server.HTTPServer(("127.0.
         check("/api/v1/operator/contributors",200,"POST","x"*5000,ip="192.0.2.15",
               **{"X-Manager-Key":"fixture","Content-Type":"application/json"})
         assert backend.route == "/internal/v1/operator/contributors"
+        check("/api/v1/operator/payment-accounts",404)
+        check("/api/v1/operator/payment-accounts?filter=PENDING",200,ip="192.0.2.16",
+              **{"X-Manager-Key":"review"})
+        assert backend.route == "/internal/v1/operator/payment-accounts?filter=PENDING"
+        identifier = "12345678-1234-4234-8234-123456789012"
+        path = f"/operator/contributors/{identifier}/payment-accounts/{identifier}"
+        check("/api/v1"+path,200,"PATCH","{}",ip="192.0.2.16",**{"X-Manager-Key":"review"})
+        assert backend.route == "/internal/v1"+path
+        assert backend.headers["X-Internal-API-Key"] == "review"
+        check("/api/v1/operator/pricing",404)
+        for suffix,method in [("pricing","GET"),("items","POST"),("items/"+identifier,"PATCH"),("commissions","POST")]:
+            check("/api/v1/operator/"+suffix,200,method,ip="192.0.2.17",**{"X-Manager-Key":"pricing"})
+            assert backend.route == "/internal/v1/operator/"+suffix
+            assert backend.headers["Host"] == "orders"
+            assert backend.headers["X-Internal-API-Key"] == "pricing"
         print("PASS: operator routes and private headers")
         print("PASS: NGINX public routes, header isolation, webhook, payload limit and independent client budgets")
     finally:

@@ -307,3 +307,29 @@ This entry supersedes earlier partial Order implementation notes. Checked items 
 - Remaining sandbox acceptance includes MFA, live binding and credential setup,
   V6 deployment, Linux image validation and complete operator onboarding via
   the deployed Cloudflare and AWS path. No production release implied.
+### Phase 5.3 — Operator bank review (2026-12-25)
+
+- [x] Sandbox masked queue, account history, eligibility, explicit decisions and
+  stale replacement protection through a separate bank credential. See
+  md/OPERATOR_MANAGEMENT.md. Existing V5/V6 schema and audit protections retained.
+- [x] Local core compilation, Maven sandbox package (101 tests) and isolated
+  PostgreSQL migration/validation and HTTP tests (3 tests, 8 bank and 8 manager
+  audit rows). Includes concurrent approval, stale replacement, rejection,
+  blocking, unblocking and deactivation. Darwin image fixture used.
+- [x] Operator 14 Node tests, contributor lint/build, 12 Node and 40 browser
+  tests, mocked operator and bank UI at 320 and 1280 pixels, local NGINX and
+  infrastructure checks and both Worker dry runs.
+- [ ] Manual sandbox rollout, MFA-protected end-to-end review and audit checks.
+
+### Phase 5.4 — Appreciation item management
+- [x] Sandbox global item list, creation, versioned updates, activation and
+  deactivation, active limit, operator audit, private proxy and dashboard.
+### Phase 5.5 — Commission management
+- [x] Sandbox current rate, history and immediate replacement with stale
+  request protection and checkout coordination. See md/OPERATOR_MANAGEMENT.md.
+- [x] Local Order Maven sandbox package (109 tests), scripts/check-pricing.sh
+  (Flyway migrate/validate, one PostgreSQL HTTP test and five audit rows),
+  15 operator and 12 contributor Node tests, 40 contributor browser tests,
+  contributor lint/build, mocked operator, pricing and bank screens at 320
+  and 1280 pixels, NGINX and infrastructure checks, two Worker dry runs.
+- [ ] Combined 5.3–5.5 sandbox rollout and deployed end-to-end checks.

@@ -31,6 +31,9 @@ class InternalAccess implements HandlerInterceptor, WebMvcConfigurer {
 
     private static final String REVIEW =
             "PATCH /internal/v1/contributors/{contributorId}/payment-accounts/{paymentAccountId}";
+    private static final Set<String> BANK_ROUTES = Set.of(REVIEW,
+            "GET /internal/v1/operator/payment-accounts",
+            "PATCH /internal/v1/operator/contributors/{contributorId}/payment-accounts/{paymentAccountId}");
     private final String operatorId;
     private final String managerId;
     private static final String MANAGEMENT = "/internal/v1/operator/contributors";
@@ -63,7 +66,7 @@ class InternalAccess implements HandlerInterceptor, WebMvcConfigurer {
                     || !environment.matchesProfiles("sandbox") || environment.matchesProfiles("prod", "production")) {
                 throw new IllegalStateException("Invalid sandbox operator configuration");
             }
-            register(environment, "OPERATOR_TO_CONTRIBUTOR_KEY", Set.of(REVIEW));
+            register(environment, "OPERATOR_TO_CONTRIBUTOR_KEY", BANK_ROUTES);
         }
     }
 
@@ -144,7 +147,7 @@ class InternalAccess implements HandlerInterceptor, WebMvcConfigurer {
             throw exhausted;
         }
         if (route.contains(" /internal/v1/operator/")) request.setAttribute("authenticatedOperatorId", managerId);
-        if (REVIEW.equals(route)) request.setAttribute("authenticatedOperatorId", operatorId);
+        if (BANK_ROUTES.contains(route)) request.setAttribute("authenticatedOperatorId", operatorId);
         int seconds = switch (route) {
             case "POST /internal/v1/payments/orders", "POST /internal/v1/payments/orders/by-order/{orderId}/retry",
                  "POST /internal/v1/orders/payment-events" -> 15;

@@ -76,6 +76,29 @@ class PaymentAccountController {
                 service.review(operatorId, contributorId, paymentAccountId, review));
     }
 
+    @GetMapping("/internal/v1/operator/payment-accounts")
+    ApiResponse<PaymentAccountService.Queue> queue(HttpServletRequest request) throws IOException {
+        var parameters = request.getParameterMap();
+        if (request.getInputStream().read() != -1 || !java.util.Set.of("username", "filter", "page")
+                .containsAll(parameters.keySet()) || parameters.values().stream().anyMatch(values -> values.length != 1)) {
+            throw new ContributorFailure.InvalidInput();
+        }
+        var queue = service.queue(parameters.getOrDefault("username", new String[]{""})[0],
+                parameters.getOrDefault("filter", new String[]{"PENDING"})[0],
+                parameters.getOrDefault("page", new String[]{"1"})[0]);
+        return responses.success("PAYMENT_ACCOUNT_QUEUE_FETCHED", "Bank account reviews fetched.", queue);
+    }
+
+    @PatchMapping(path = "/internal/v1/operator/contributors/{contributorId}/payment-accounts/{paymentAccountId}",
+            consumes = "application/json")
+    ApiResponse<PaymentAccount> decide(@PathVariable UUID contributorId, @PathVariable UUID paymentAccountId,
+                                       HttpServletRequest request) throws IOException {
+        var decision = read(request, PaymentAccountService.Decision.class);
+        String operatorId = (String) request.getAttribute("authenticatedOperatorId");
+        return responses.success("PAYMENT_ACCOUNT_UPDATED", "Bank account updated successfully",
+                service.decide(operatorId, contributorId, paymentAccountId, decision));
+    }
+
     private UUID authenticatedContributor(HttpServletRequest request) {
         UUID contributorId = sessions.requireContributor(request.getSession(false), false);
         synchronized (budgets) {
