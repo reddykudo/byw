@@ -23,6 +23,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {"spring.profiles.active=sandbox,razorpay-test", "order.recovery.enabled=false",
+        "whatsapp.enabled=false",
         "ORDER_AES_VERSION=1", "ORDER_AES_KEYS=1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
         "ORDER_CURSOR_HMAC_KEY=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA",
         "ORDER_LOG_LEVEL=INFO"})
@@ -144,6 +145,8 @@ class OrderFlowIT {
                 {"paymentId":"%s","paymentStatus":"FAILED","accepted":false,"failureCode":"OTHER","failedAt":"%s",
                 "definitiveFailure":true,"hasUnresolvedPayments":false,"hasAcceptedPayment":false}
                 """.formatted(UUID.randomUUID(), Instant.now()));
+        mvc.perform(post(path + "/retry").header("Idempotency-Key", key).content(new byte[1025]))
+                .andExpect(status().is(413));
         mvc.perform(post(path + "/retry").header("Idempotency-Key", key)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("PAYMENT_RETRY_READY"));
         assertEquals(1, retries.get());
