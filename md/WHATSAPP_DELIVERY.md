@@ -37,8 +37,10 @@ sender nor the webhook is active under prod or production.
 
 ## Public protocol
 
-GET accepts exactly hub.mode=subscribe, hub.verify_token and numeric
-hub.challenge. The production Worker route forwards only the token and
+GET requires hub.mode=subscribe, hub.verify_token and numeric hub.challenge.
+The Worker also accepts hub_mode, hub_verify_token and hub_challenge once
+each when identical to their dotted equivalents. Conflicts, repeated names
+and unrelated parameters are rejected before forwarding. The production Worker route forwards only the token and
 challenge as private headers with no query. Order compares the token and
 returns the challenge verbatim as text on success. Invalid input is denied.
 POST requires application/json up to 256 KiB and X-Hub-Signature-256
