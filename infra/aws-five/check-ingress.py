@@ -95,6 +95,13 @@ with tempfile.TemporaryDirectory() as directory, http.server.HTTPServer(("127.0.
             assert backend.route == "/internal/v1/operator/"+suffix
             assert backend.headers["Host"] == "orders"
             assert backend.headers["X-Internal-API-Key"] == "pricing"
+        for suffix,target in [("transactions","orders"),("payment-investigations/"+identifier,"payment")]:
+            path="/api/v1/operator/"+suffix
+            check(path,404)
+            check(path,405,"POST",ip="192.0.2.18",**{"X-Manager-Key":"read"})
+            check(path,200,ip="192.0.2.18",**{"X-Manager-Key":"read"})
+            assert backend.route == "/internal/v1/operator/"+suffix
+            assert backend.headers["Host"] == target
         print("PASS: operator routes and private headers")
         print("PASS: NGINX public routes, header isolation, webhook, payload limit and independent client budgets")
     finally:

@@ -333,3 +333,13 @@ This entry supersedes earlier partial Order implementation notes. Checked items 
   contributor lint/build, mocked operator, pricing and bank screens at 320
   and 1280 pixels, NGINX and infrastructure checks, two Worker dry runs.
 - [ ] Combined 5.3–5.5 sandbox rollout and deployed end-to-end checks.
+### Phase 5.6 — Operator transaction monitoring and payment investigation
+
+- [x] Local read-only order filters, pagination and payment investigation,
+  scoped keys, private ingress and opt-in operator screen. No schema changes.
+  Contracts, limitations and deployment in md/OPERATOR_MANAGEMENT.md.
+- [x] Offline sandbox Maven packages (109 Order, 130 Payment tests), two
+  PostgreSQL HTTP integration tests, 16 operator and 12 contributor Node tests,
+  40 contributor Playwright tests, mocked transaction, bank, pricing and
+  directory screens at 320/1280, lint/build, NGINX checks and Worker dry runs.
+- [ ] Deploy in sandbox and verify MFA-protected lookup of paid and held orders.

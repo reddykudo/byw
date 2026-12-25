@@ -256,3 +256,72 @@ Rollback by disabling the flags, restoring Worker versions, proxy and JARs
 with their prior environments. Keep migration and audit history. Disabling
 the UI does not revert prices or rates. Make any approved corrective changes
 through a new audited decision.
+
+## Phase 5.6 · Transaction monitoring and payment investigation
+
+Purpose: let the authenticated sandbox operator inspect an order and diagnose
+payment incidents without database console access. The two services retain
+separate database ownership. The browser requests the order snapshot and
+then the payment report for the selected order. These independent reads may
+briefly disagree while an event is being delivered. Refresh both before
+escalating. Never ask for another payment based solely on a missing record,
+a timing hold or a transient mismatch.
+
+Open /transactions from the operator overview. Search by receipt order UUIDv4,
+contributor UUIDv4 or status. The browser does not persist filters or details.
+The private binding forwards these GET routes from /api/v1/operator to
+/internal/v1/operator on the relevant service. Use the existing response
+envelope, no-store and X-Request-ID. No public contributor routes are added.
+
+| Suffix | Service | Response |
+|---|---|---|
+| /transactions | Order | TRANSACTIONS_FETCHED with orders, page and hasNext |
+| /payment-investigations/{orderId} | Payment | PAYMENT_INVESTIGATION_FETCHED with orderId, providerOrderId, status, amountInPaise, revision, timingHold, acceptedCaptures, ledgerCaptures, unexpectedCaptures, events and truncated |
+
+Order accepts optional orderId, contributorId, status (ALL, CREATED,
+PAYMENT_PENDING, SUCCESSFUL or EXPIRED) and page (1–99999). Results contain
+up to 20 rows newest first, with contributor and order references, original
+item, amounts, commission, applied revision, status and dates. Empty search
+results return 200. Pagination uses an offset and may shift as new orders arrive.
+
+Payment accepts no query. Returns up to 100 recent records ordered by recording
+time, with counters across full history. Includes attempts, payment events,
+webhook processing, ledger transactions and signed entries, outbox delivery
+and timing holds. Webhooks match the stored providerOrderId. Events without
+this association cannot be attributed. The payload lookup may scan the inbox;
+monitor latency as volume grows. Event timestamps distinguish recording from
+capture, processing, delivery or resolution. API instants use UTC. UI uses IST.
+The values come from stored data and do not independently verify provider state.
+No raw payloads, bank associations, contact details or free-text failures.
+No replay, retry, refund, settlement or provider requests.
+
+400 indicates invalid filters, 401/403 missing or wrong scope, 404 missing
+payment record, 405 wrong method, 429 throttling, 502 invalid upstream response,
+503 database failure. Preserve request IDs when escalating. One report is a
+single database snapshot. The screen refreshes on demand.
+
+### Rollout and rollback
+
+1. Keep the existing MFA and exact email policy on the entire operator hostname.
+   Preserve V6 Order and V9 Payment databases. No migration is needed.
+2. Back up the current services, environment files, NGINX include and Worker
+   versions. Use separate random base64url credentials (43–128 characters).
+   Install INVESTIGATION_TO_ORDER_KEY only on Order and INVESTIGATION_TO_PAYMENT_KEY
+   only on Payment. Each supports the usual _PREVIOUS rotation suffix.
+   Deploy updated sandbox JARs, preserving provider, webhook and pricing settings.
+   Check health and scoped access. Existing pricing and payment keys cannot
+   access these routes.
+3. Install infra/aws-five/operator.inc, validate nginx -t and reload.
+   Deploy arsr-contributor with the updated private entrypoint, then arsr-operator
+   using wrangler.management.jsonc. Keep MANAGEMENT_ENABLED and existing secrets.
+   Add both matching investigation credentials as operator runtime secrets.
+   Set INVESTIGATIONS_ENABLED=true last. Never put credentials in browser code.
+4. Check denied unauthenticated access and public route isolation. Under MFA
+   inspect a known successful sandbox receipt, then a held payment. Compare
+   amount, capture and delivery evidence. Leave the held record unchanged.
+5. Disable INVESTIGATIONS_ENABLED first to roll back. Revoke both credentials,
+   restore prior artifacts and configuration as needed. No data rollback.
+
+Run bash infra/aws-five/check-investigations.sh for disposable PostgreSQL
+and HTTP tests. Run node infra/aws-five/check-transaction-ui.mjs for mocked
+Chromium checks with the existing contributor Playwright dependency.
